@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' file: data:">
+<title>Rinsed: PDF Redactor — private PDF redaction for Mac</title>
+<meta name="description" content="Local AI finds the personal details in your PDFs, on your Mac. Tell it what to change, review the matches and save a copy with them permanently removed. Nothing leaves your Mac.">
+<meta name="author" content="Burner Tools">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://rinsed.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rinsed">
+<meta property="og:url" content="https://rinsed.app/">
+<meta property="og:title" content="Rinsed: PDF Redactor — private PDF redaction for Mac">
+<meta property="og:description" content="Local AI finds the personal details in your PDFs, on your Mac. Review the matches and save a clean copy. Nothing leaves your Mac.">
+<meta property="og:image" content="https://rinsed.app/share/rinsed-og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rinsed. Rinse away private data. Redact a PDF. A wave washes over a glass document with three redactions.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Rinsed: PDF Redactor — private PDF redaction for Mac">
+<meta name="twitter:description" content="Local AI finds the personal details in your PDFs, on your Mac. Review the matches and export a permanently redacted copy. Nothing leaves your Mac.">
+<meta name="twitter:image" content="https://rinsed.app/share/rinsed-x.jpg">
+<meta name="twitter:image:alt" content="Rinsed. Rinse away private data. Redact a PDF. A wave washes over a glass document with three redactions.">
+<link rel="icon" type="image/x-icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/pip-32.png">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/pip-180.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script defer src="contact.js"></script><script defer src="glass.js"></script>
+<script defer src="crest.js"></script><script defer src="water.js"></script>
+<script defer src="motion.js"></script>
+<script defer src="sample.js"></script>
+<script defer src="security.js"></script>
+</head>
+<body>
+<main>
+<section id="top">
+<header><a href="#top" aria-label="Rinsed" class="brand"><img id="logo" src="logo.svg" alt="Rinsed"></a>
+<nav aria-label="About Rinsed"><a href="#how">How it works</a><a href="#security">Security</a><a href="#source">Open source</a></nav>
+<button class="play" id="pause">Ⅱ &nbsp; Pause motion</button>
+</header>
+<div class="hero">
+<div class="tank"><img src="hero.webp" fetchpriority="low" width="1536" height="1024" alt="A redacted crystal page in water."><canvas aria-label="A glass page falls through rain into water. Black bars sweep across the lines as it bobs." role="img"></canvas><span class="gesture">Flick up for a wave · Hold to bend it</span></div>
+<div class="copy">
+<div class="kicker"><i></i> PDF redaction &nbsp;/&nbsp; macOS</div>
+<h1>Rinse away<br>private data<span>.</span></h1>
+<p>Local AI finds names, addresses and account numbers in your PDFs. Tell it what to change. What you redact is permanently removed. It all runs on your Mac, so nothing leaves it.</p>
+<div class="controls"><a class="action play" href="#sample">Try the chat <span aria-hidden="true">↓</span></a><button class="play" id="replay" aria-label="Replay the drop"><svg viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M4 2L16 9L4 16Z"/></svg><span>Replay the drop</span></button></div>
+</div>
+</div>
+</section>
+<section id="sample" aria-labelledby="sample-title">
+ <div class="instructions">
+  <div class="kicker">On-device chat</div>
+  <h2 id="sample-title">Tell it what<br>to hide<span>.</span></h2>
+  <p>Ask Rinsed to redact one page or a whole PDF. Try a request below, then follow up or tap a highlighted detail to fine-tune the result.</p>
+  <div class="chat" role="group" aria-label="Guided invoice chat">
+   <div class="chat-head"><img src="pip.svg" width="24" height="24" alt=""> Rinsed <span>Guided demo</span></div>
+   <div id="exchange" aria-live="polite" aria-atomic="true">
+    <p id="request" hidden></p>
+    <p id="reply">What should I redact on this invoice?</p>
+   </div>
+   <div class="prompts" aria-label="Sample requests">
+    <button type="button"></button><button type="button"></button>
+   </div>
+  </div>
+  <div class="sample-actions">
+   <div class="controls"><button class="action" id="redact">Redact all</button><button id="undo" disabled>Undo</button><button id="reset" disabled>Reset</button></div>
+   <p id="status" aria-live="polite"></p>
+   <a id="download" download="North-Pier-Invoice.pdf">Download sample PDF <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></a>
+   <p class="aside">You can undo changes here. In the downloaded PDF, the redactions are permanent.</p>
+  </div>
+ </div>
+ <article class="sheet" aria-label="Sample invoice with fictional details">
+  <div class="doc-head"><strong>North Pier Studio</strong><span>Invoice 048</span></div>
+  <div class="label">Bill to</div>
+  <button class="detail"><span>Jamie Park</span></button><br>
+  <button class="detail"><span>24 Current Lane</span></button><br>
+  <button class="detail"><span>jamie@example.com</span></button>
+  <div class="amount"><span>Photography</span><strong>$850.00</strong></div>
+  <div class="label">Payment account</div>
+  <button class="detail"><span>000 918 724</span></button>
+  <div class="doc-foot">Sample document &nbsp; / &nbsp; Fictional details</div>
+ </article>
+</section>
+<section id="how" class="chapter" aria-labelledby="how-title">
+ <div class="diagram" aria-hidden="true">
+  <div class="stack">
+   <div class="panel scan"><div class="doc-id">048</div><div class="imprint"></div><div class="signature"></div></div>
+   <div class="panel type"><span>Jamie Park<br>24 Current Lane</span><div class="imprint"></div><span>000 918 724</span></div>
+   <div class="panel masks"><em></em><em></em><em></em><b></b><b></b></div>
+  </div>
+ </div>
+ <div class="steps">
+  <div class="kicker">How it works</div>
+  <h2 id="how-title">From scan<br>to export<span>.</span></h2>
+  <ol>
+   <li><h3>Read the page</h3><p>Rinsed reads PDF text and form fields. For scans and images, it uses <strong>Apple Vision</strong> for optical character recognition (OCR) right on your Mac.</p></li>
+   <li><h3>Find sensitive details</h3><p>Built-in rules spot phone numbers and emails. The optional <strong>GLiNER2</strong> model finds names, addresses and account numbers. Rinsed checks for repeats across pages.</p></li>
+   <li><h3>Review and export</h3><p>Review each page. Adjust the matches by hand or tell the optional <strong>Qwen3</strong> assistant what to change. Rinsed saves a separate copy by default, leaving your original untouched.</p></li>
+   <li><h3>Check the finished PDF</h3><p>Rinsed reads the exported copy again on your Mac. It flags details you may have missed so you can check them before sharing.</p></li>
+  </ol>
+ </div>
+</section>
+<section class="chapter" id="security" aria-labelledby="security-title">
+ <div>
+  <div class="kicker">Security</div>
+  <h2 id="security-title">Your files<br>stay here<span>.</span></h2>
+  <p>OCR and both optional AI models run on your Mac. Rinsed can read, redact and check your PDFs offline.</p>
+ </div>
+ <div class="questions">
+  <div class="topics" role="tablist" aria-label="Security topics" hidden>
+   <button type="button" role="tab" id="export-tab" aria-controls="export-questions" aria-selected="true">Redaction &amp; export</button>
+   <button type="button" role="tab" id="privacy-tab" aria-controls="privacy-questions" aria-selected="false" tabindex="-1">Privacy &amp; AI</button>
+  </div>
+  <div id="export-questions">
+   <details id="permanent" open><summary>Can someone recover what I redacted?</summary>
+    <div class="answer"><p>No. Rinsed replaces each selected area with black pixels before saving the new PDF. There’s nothing under the bar to reveal, copy or recover.</p>
+    <p>Each exported page is an image, so the copy also loses the original searchable text and editable form fields.</p></div></details>
+   <details id="original"><summary>What happens to my original PDF?</summary>
+    <div class="answer"><p>By default, Rinsed saves a separate file. For example, <strong>Invoice.pdf</strong> stays as it was and you share <strong>Invoice (redacted).pdf</strong>.</p>
+    <p>To keep the original, use the suggested name or choose another location. If you need to change a redaction later, start from the original.</p></div></details>
+   <details id="checks"><summary>What does Rinsed check after export?</summary>
+    <div class="answer"><p>Rinsed reads the exported copy again with Apple Vision’s on-device OCR. It checks for readable text inside redactions, details you’ve saved and patterns like phone or credit card numbers.</p>
+    <p>AI and OCR can miss things. Review the exported copy before you share it.</p></div></details>
+  </div>
+  <div id="privacy-questions">
+   <details id="chat" open><summary>Does chat send my PDF to a server?</summary>
+    <div class="answer"><p>No. The assistant runs on your Mac. It uses the matches Rinsed has found and the surrounding text to work out what you want to change. Your requests and the document stay on your Mac.</p>
+    <p>For example, ask it to hide names in the transactions section of a statement, then check the changes before you export.</p></div></details>
+   <details id="models"><summary>Which AI models does Rinsed use?</summary>
+    <div class="answer"><p><strong>GLiNER2 PII</strong> looks for personal information in context. It can flag a name, address or bank account number even if you’ve never saved it.</p>
+    <p><strong>Qwen3 4B Instruct</strong> powers the optional assistant. Ask it to “hide the account numbers but keep the names” and it adjusts the matches Rinsed has already found.</p>
+    <p>Both models run locally. You can also use on-device OCR, built-in rules and manual redaction without installing either one.</p></div></details>
+   <details id="offline"><summary>What needs an internet connection?</summary>
+    <div class="answer"><p>Downloading a model requires an internet connection. Once it’s installed, you can use it offline. Rinsed doesn’t upload your PDFs, the text it reads or your prompts.</p></div></details>
+   <details id="saved"><summary>Where are my saved details stored?</summary>
+    <div class="answer"><p>You can save details you redact often, like your address or account number. Rinsed stores them in your Mac’s Keychain with iCloud syncing disabled for that entry.</p></div></details>
+  </div>
+ </div>
+</section>
+<section class="chapter" id="source" aria-labelledby="source-title">
+ <div class="snippet">
+  <div class="file"><span aria-hidden="true">&lt;/&gt;</span> RedactKit <span>/</span> Engine.swift</div>
+  <pre aria-label="Excerpt from the Rinsed export engine"><code><span class="kw">for</span> f <span class="kw">in</span> findings
+    <span class="kw">where</span> f.page == i &amp;&amp; f.enabled {
+    ctx.<span class="func">fill</span>(f.rect)
+}
+<span class="kw">guard let</span> out = ctx.<span class="func">makeImage</span>() <span class="kw">else</span> {
+    pdf.<span class="func">closePDF</span>()
+    <span class="kw">throw</span> <span class="func">ExportError</span>.pageUnreadable(
+        i + 1
+    )
+}
+pdf.<span class="func">beginPage</span>(mediaBox: &amp;rect)
+pdf.<span class="func">draw</span>(out, in: rect)
+pdf.<span class="func">endPage</span>()</code></pre>
+ </div>
+ <div>
+  <div class="kicker">Open source</div>
+  <h2 id="source-title">Coming to<br>GitHub<span>.</span></h2>
+  <p>We’ll publish Rinsed’s source code on GitHub, open source under the GPLv3, so you can trace how the app reads a PDF, runs its models and writes a redacted copy.</p>
+  <p>This code replaces the selected areas with black pixels before the app saves each page.</p>
+ </div>
+</section>
+<footer id="footer">
+ <div class="studio">
+  <a href="#top" class="brand"><img src="logo.svg" alt="Rinsed"></a>
+  <a href="https://burner.tools/" class="maker" rel="noreferrer">Made by <img src="icons/burner-tools.png" width="24" height="24" loading="lazy" alt=""> <strong>Burner Tools</strong></a>
+ </div>
+ <div class="foot-links">
+  <a href="#sample">Try a sample</a>
+  <a href="mailto:hello@burner.tools">Say hello</a>
+  <a href="https://buymeacoffee.com/burnertools" class="coffee" rel="noreferrer"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM17 10h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2"/></svg>Buy me a coffee</a>
+  <a href="#top">Back to top &nbsp; ↑</a>
+ </div>
+</footer>
+</main>
+</body></html>

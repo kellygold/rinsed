@@ -1,0 +1,240 @@
+import CoreGraphics
+import Foundation
+import OnnxRuntimeBindings
+import RedactKit
+
+/// GLiNER2 PII model (fastino/gliner2-privacy-filter-PII-multi, Apache-2.0) run on-device through ONNX Runtime.
+/// Port of redaction-eval/onnx_export/infer_onnx.py; see NOTES.md there for the recipe this follows.
+public final class Gliner2Detector: PageDetector, @unchecked Sendable {
+    public let id = "gliner2-pii"
+
+    /// What the model is asked to look for, and which kind of finding each answer becomes.
+    /// The model takes labels as plain words, so this list is the control surface for "what to find".
+    public struct Label: Sendable {
+        public var prompt: String
+        public var kind: String
+        public init(_ prompt: String, _ kind: String) { self.prompt = prompt; self.kind = kind }
+    }
+    public static let nameAndAddress = [Label("person", "name"), Label("address", "address"), Label("street_address", "address"),
+                                        Label("city", "address"), Label("postal_code", "address")]
+    public static let everything = nameAndAddress + [
+        Label("date_of_birth", "dateOfBirth"), Label("email", "email"), Label("phone_number", "phone"),
+        Label("tax_id", "ssn"), Label("bank_account", "account"), Label("routing_number", "account"), Label("account_number", "account"),
+    ]
+
+    /// Every identity label the model was trained on (38 of its 42; the four generic date labels are left out
+    /// because document and transaction dates are what tax analysis needs to keep).
+    public static let full: [Label] = [
+        ("name", ["person", "full_name", "first_name", "middle_name", "last_name"]),
+        ("dateOfBirth", ["date_of_birth"]),
+        ("email", ["email"]), ("phone", ["phone_number"]),
+        ("address", ["address", "street_address", "city", "state_or_region", "postal_code", "country"]),
+        ("ssn", ["government_id", "national_id_number", "passport_number", "drivers_license_number", "license_number", "tax_id", "tax_number"]),
+        ("account", ["bank_account", "account_number", "routing_number", "iban", "account_id", "sensitive_account_id"]),
+        ("card", ["payment_card", "card_number", "card_cvv"]),  // card_expiry left out: it flags ordinary dates
+        ("online", ["username", "ip_address"]),
+        ("secret", ["password", "secret", "api_key", "access_token", "recovery_code"]),
+    ].flatMap { kind, prompts in prompts.map { Label($0, kind) } }
+
+    public var labels: [Label]
+    public var threshold: Float
+    public var chunkCharacters = 1000
+
+    private let env: ORTEnv
+    private let session: ORTSession
+    private let tokenizer: UnigramTokenizer
+    private static let maxWidth = 8
+    private static let numericKinds: Set<String> = ["ssn", "account", "card", "phone", "dateOfBirth"]
+    /// Dollar amounts are never identity. The model sometimes reads "5,972.61" as an ID or phone number, so
+    /// anything shaped like money is thrown out before it becomes a box.
+    private static let money = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}(,\d{3})*(\.\d{2})?\)?$|^[($-]*\d+\.\d{2}\)?$"#)
+    static func looksLikeMoney(_ t: String) -> Bool {
+        let s = t.trimmingCharacters(in: .whitespaces)
+        guard s.contains(",") || s.contains(".") || s.contains("$") else { return false }
+        return money.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+    }
+
+    /// `folder` holds the exported model (`gliner2_pii_fp16w.onnx` or any `gliner2_pii*.onnx`) and `tokenizer.json`.
+    public init(folder: URL, labels: [Label] = Gliner2Detector.nameAndAddress, threshold: Float = 0.5) throws {
+        let fm = FileManager.default
+        let preferred = folder.appendingPathComponent("gliner2_pii_fp16w.onnx")
+        let model = fm.fileExists(atPath: preferred.path) ? preferred
+            : try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == "onnx" } ?? preferred
+        env = try ORTEnv(loggingLevel: .warning)
+        session = try ORTSession(env: env, modelPath: model.path, sessionOptions: try ORTSessionOptions())
+        tokenizer = try UnigramTokenizer(file: folder.appendingPathComponent("tokenizer.json"))
+        self.labels = labels
+        self.threshold = threshold
+    }
+
+    public struct Span: Sendable { public var start: Int; public var end: Int; public var label: Int; public var score: Float }
+
+    // MARK: words
+
+    // GLiNER2's word splitter: URL | e-mail | @handle | word(-word)* | any single non-space character.
+    private static let splitter = try! NSRegularExpression(
+        pattern: #"(?:https?://[^\s]+|www\.[^\s]+)|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|@[a-z0-9_]+|[\p{L}\p{N}\p{M}_\x{200C}\x{200D}]+(?:[-_][\p{L}\p{N}\p{M}_\x{200C}\x{200D}]+)*|\S"#,
+        options: [.caseInsensitive])
+
+    /// -> (lower-cased word, start, end) with offsets in Unicode scalars of `text`.
+    static func words(_ text: String) -> [(word: String, start: Int, end: Int)] {
+        let ns = text as NSString
+        var scalarAt = [Int](repeating: 0, count: ns.length + 1)  // UTF-16 offset -> scalar offset
+        var u = 0, si = 0
+        for sc in text.unicodeScalars {
+            for _ in 0..<sc.utf16.count { scalarAt[u] = si; u += 1 }
+            si += 1
+        }
+        scalarAt[ns.length] = si
+        return splitter.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
+            (ns.substring(with: $0.range).lowercased(), scalarAt[$0.range.location], scalarAt[$0.range.location + $0.range.length])
+        }
+    }
+
+    // MARK: one model call
+
+    /// Entities in `text`. Offsets are Unicode-scalar offsets into `text`.
+    public func extract(_ text: String) throws -> [Span] {
+        let scalars = Array(text.unicodeScalars)
+        let last = scalars.last
+        let modelText = scalars.isEmpty ? "." : (last == "." || last == "!" || last == "?" ? text : text + ".")
+        let words = Self.words(modelText)
+        guard !words.isEmpty, !labels.isEmpty else { return [] }
+        let starts = words.map(\.start), ends = words.map { min($0.end, scalars.count) }
+
+        var ids: [Int64] = [], promptPos: Int64 = 0, labelPos: [Int64] = [], wordPos: [Int64] = []
+        var prompt = ["(", "[P]", "entities", "("]
+        for l in labels { prompt += ["[E]", l.prompt] }
+        prompt += [")", ")", "[SEP_TEXT]"]
+        for item in prompt {
+            if item == "[P]" { promptPos = Int64(ids.count) } else if item == "[E]" { labelPos.append(Int64(ids.count)) }
+            ids += tokenizer.ids(item)
+        }
+        for w in words { wordPos.append(Int64(ids.count)); ids += tokenizer.ids(w.word) }
+        wordPos = wordPos.map { min($0, Int64(ids.count - 1)) }
+
+        func tensor(_ v: [Int64], _ shape: [Int]) throws -> ORTValue {
+            let data = v.withUnsafeBufferPointer { NSMutableData(bytes: $0.baseAddress, length: $0.count * 8) }
+            return try ORTValue(tensorData: data, elementType: .int64, shape: shape.map { NSNumber(value: $0) })
+        }
+        // Give the working memory back after every run. Left alone, the runtime keeps the largest buffers it ever
+        // needed (well over a gigabyte after one dense page) for as long as the app is open.
+        let options = try ORTRunOptions()
+        try options.addConfigEntry(withKey: "memory.enable_memory_arena_shrinkage", value: "cpu:0")
+        let out = try session.run(withInputs: [
+            "input_ids": tensor(ids, [1, ids.count]),
+            "attention_mask": tensor([Int64](repeating: 1, count: ids.count), [1, ids.count]),
+            "word_positions": tensor(wordPos, [1, wordPos.count]),
+            "prompt_position": tensor([promptPos], [1]),
+            "label_positions": tensor(labelPos, [1, labelPos.count]),
+        ], outputNames: ["span_logits", "count_logits"], runOptions: options)
+        guard let spanValue = out["span_logits"], let countValue = out["count_logits"] else { return [] }
+        let counts = (try countValue.tensorData() as Data).withUnsafeBytes { Array($0.bindMemory(to: Float32.self)) }
+        // The model first says how many entities it sees; zero means none, whatever the span scores are.
+        guard let top = counts.indices.max(by: { counts[$0] < counts[$1] }), top != 0 else { return [] }
+        let logits = (try spanValue.tensorData() as Data).withUnsafeBytes { Array($0.bindMemory(to: Float32.self)) }
+        let n = words.count, W = Self.maxWidth
+        guard logits.count == labels.count * n * W else { return [] }
+
+        var result: [Span] = []
+        for li in labels.indices {
+            var cands: [Span] = []
+            for i in 0..<n {
+                for w in 0..<W where i + w < n {
+                    let score = 1 / (1 + exp(-logits[(li * n + i) * W + w]))
+                    guard score >= threshold else { continue }
+                    let s = starts[i], e = ends[i + w]
+                    guard s < e, scalars[s..<e].contains(where: { !$0.properties.isWhitespace }) else { continue }
+                    cands.append(Span(start: s, end: e, label: li, score: score))
+                }
+            }
+            // best first; drop anything overlapping a span already kept for this label
+            var kept: [Span] = []
+            for c in cands.enumerated().sorted(by: { ($0.element.score, -$0.offset) > ($1.element.score, -$1.offset) }).map(\.element)
+            where !kept.contains(where: { c.start < $0.end && $0.start < c.end }) { kept.append(c) }
+            result += kept
+        }
+        return result
+    }
+
+    // MARK: page
+
+    public func detect(rows: [Row], profile: CompiledProfile) throws -> [[RowHit]] {
+        var hits = [[RowHit]](repeating: [], count: rows.count)
+        // Page text = rows joined by newlines, cut on row boundaries into pieces the model handles comfortably.
+        var i = 0
+        while i < rows.count {
+            var text = String.UnicodeScalarView()
+            var owner: [(row: Int, char: Int)?] = []  // scalar offset -> (row, character index in that row's text)
+            var j = i
+            while j < rows.count {
+                let rowText = rows[j].text
+                if j > i, owner.count + rowText.unicodeScalars.count > chunkCharacters { break }
+                if j > i { text.append("\n"); owner.append(nil) }
+                for (ci, ch) in rowText.enumerated() {
+                    for sc in ch.unicodeScalars { text.append(sc); owner.append((j, ci)) }
+                }
+                j += 1
+            }
+            for span in try extract(String(text)) {
+                // a span may run over a line break: one box per row it touches
+                var byRow: [Int: (lo: Int, hi: Int)] = [:]
+                for k in span.start..<min(span.end, owner.count) {
+                    guard let o = owner[k] else { continue }
+                    byRow[o.row] = byRow[o.row].map { (min($0.lo, o.char), max($0.hi, o.char)) } ?? (o.char, o.char)
+                }
+                for (r, range) in byRow {
+                    guard let rect = rows[r].rect(characters: range.lo..<range.hi + 1) else { continue }
+                    let chars = Array(rows[r].text)
+                    let found = String(chars[range.lo...range.hi])
+                    if Self.looksLikeMoney(found) { continue }
+                    // an ID, account, card, phone number or birth date with no digits in it is a misread (e.g. a bank's name)
+                    if Self.numericKinds.contains(labels[span.label].kind), found.filter(\.isNumber).count < 2 { continue }
+                    // a date is only a date of birth if the line, or the caption line above it, says so
+                    if labels[span.label].kind == "dateOfBirth" {
+                        let context = (rows[r].text + " " + (r > 0 ? rows[r - 1].text : "")).lowercased()
+                        guard context.contains("birth") || context.contains("dob") || context.contains("born") else { continue }
+                    }
+                    hits[r].append(RowHit(rect: rect, kind: labels[span.label].kind, text: String(chars[range.lo...range.hi])))
+                }
+            }
+            i = j
+        }
+        return hits
+    }
+}
+
+// MARK: - self-test against the reference implementation
+
+extension Gliner2Detector {
+    /// Checks this port against `test_vectors.json` produced by the Python reference. Returns a report line per check.
+    public func selfTest(vectors: URL) throws -> [String] {
+        guard let root = try JSONSerialization.jsonObject(with: Data(contentsOf: vectors)) as? [String: Any] else { return ["cannot read vectors"] }
+        var report: [String] = []
+        let pieces = root["pieces"] as? [String: [Int]] ?? [:]
+        let bad = pieces.filter { tokenizer.ids($0.key) != $0.value.map(Int64.init) }
+        report.append("tokenizer: \(pieces.count - bad.count)/\(pieces.count) items match" + (bad.isEmpty ? "" : "  MISMATCH: " + bad.prefix(4).map { "\($0.key) want \($0.value) got \(tokenizer.ids($0.key))" }.joined(separator: "; ")))
+        let saved = (labels, threshold)
+        defer { (labels, threshold) = saved }
+        for (n, c) in (root["cases"] as? [[String: Any]] ?? []).enumerated() {
+            guard let text = c["text"] as? String, let ls = c["labels"] as? [String] else { continue }
+            labels = ls.map { Label($0, $0) }
+            threshold = Float(c["threshold"] as? Double ?? 0.5)
+            let wantWords = (c["words"] as? [[Any]] ?? []).map { "\($0[0])@\($0[1])-\($0[2])" }
+            let last = text.unicodeScalars.last
+            let mt = text.isEmpty ? "." : (last == "." || last == "!" || last == "?" ? text : text + ".")
+            let gotWords = Self.words(mt).map { "\($0.word)@\($0.start)-\($0.end)" }
+            let want = Set((c["spans"] as? [[String: Any]] ?? []).map { "\($0["label"]!):\($0["start"]!)-\($0["end"]!)" })
+            let spans = try extract(text)
+            let got = Set(spans.map { "\(ls[$0.label]):\($0.start)-\($0.end)" })
+            var worst = 0.0
+            for w in c["spans"] as? [[String: Any]] ?? [] {
+                if let g = spans.first(where: { ls[$0.label] == w["label"] as? String && $0.start == w["start"] as? Int && $0.end == w["end"] as? Int }) {
+                    worst = max(worst, abs(Double(g.score) - (w["score"] as? Double ?? 0)))
+                }
+            }
+            report.append("case \(n + 1): words \(gotWords == wantWords ? "match" : "DIFFER"), spans \(got == want ? "match (\(got.count))" : "DIFFER missing \(want.subtracting(got).sorted()) extra \(got.subtracting(want).sorted())"), max score diff \(String(format: "%.4f", worst))")
+        }
+        return report
+    }
+}

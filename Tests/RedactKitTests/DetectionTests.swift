@@ -1,0 +1,368 @@
+import XCTest
+@testable import RedactKit
+
+final class DetectionTests: XCTestCase {
+    private func hits(_ r: Row, _ p: Profile) -> [RowHit] { PresetDetector().detect(row: r, profile: CompiledProfile(p)) }
+    private func page(_ words: [Word], source: TextSource = .textLayer) -> PageContent {
+        PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [source: words])
+    }
+
+    func testFourDigitPINMatchesAsAWholeWordOnly() {
+        let p = profile([(.pin, "4821")])
+        XCTAssertEqual(hits(row([("PIN:", 10, 30), ("4821", 45, 30)]), p).map(\.kind), ["pin"])
+        XCTAssertTrue(hits(row([("Account", 10, 50), ("9948210077", 65, 80)]), p).isEmpty, "a short value must not match inside a longer number")
+    }
+
+    func testNameOfVeryShortPartsIsStillFound() {
+        XCTAssertFalse(hits(row([("Li", 10, 14), ("Wu", 28, 16)]), profile([(.name, "Li Wu")])).isEmpty)
+    }
+
+    func testNameInsideOneFormField() {
+        // a form field arrives as one piece of text
+        XCTAssertFalse(hits(row([("Jane Smith", 10, 120)], atomic: true, source: .formFields), profile([(.name, "Jane Smith")])).isEmpty)
+    }
+
+    func testAMatchInsideAWordCoversTheWholeWord() throws {
+        let r = row([("iiiiii:600357004", 100, 90)])
+        let hit = try XCTUnwrap(hits(r, profile([(.ssn, "600-35-7004")])).first)
+        XCTAssertLessThanOrEqual(hit.rect.minX, 100)
+        XCTAssertGreaterThanOrEqual(hit.rect.maxX, 190)
+    }
+
+    func testStateCodeBesideACityIsAddressNotName() {
+        let got = hits(row([("Springfield,", 10, 70), ("IL", 84, 12), ("62704", 100, 36)]), profile([(.address, "12 Oak St, Springfield, IL 62704")]))
+        XCTAssertFalse(got.contains { $0.kind == "name" })
+        XCTAssertTrue(got.contains { $0.text == "IL" && $0.kind == "address" })
+    }
+
+    func testDifferentKindsSideBySideStayTwoItems() throws {
+        // a phone number four points left of an SSN: showing one must never show the other
+        let words = [Word(text: "8005550149", rect: CGRect(x: 100, y: 500, width: 70, height: 10)), Word(text: "600357004", rect: CGRect(x: 174, y: 500, width: 64, height: 10))]
+        let found = try Engine().detect(PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]), profile: CompiledProfile(profile([(.phone, "800-555-0149"), (.ssn, "600-35-7004")])))
+        XCTAssertEqual(Set(found.map(\.kind)), ["phone", "ssn"])
+        XCTAssertEqual(found.count, 2)
+    }
+
+    func testAddressOverTwoLinesIsOneItem() throws {
+        let words = [Word(text: "12", rect: CGRect(x: 40, y: 512, width: 12, height: 10)), Word(text: "Oak", rect: CGRect(x: 55, y: 512, width: 22, height: 10)),
+                     Word(text: "St", rect: CGRect(x: 80, y: 512, width: 12, height: 10)),
+                     Word(text: "Springfield,", rect: CGRect(x: 40, y: 500, width: 66, height: 10)), Word(text: "IL", rect: CGRect(x: 109, y: 500, width: 12, height: 10)),
+                     Word(text: "62704", rect: CGRect(x: 124, y: 500, width: 34, height: 10))]
+        let found = try Engine().detect(PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]), profile: CompiledProfile(profile([(.address, "12 Oak St, Springfield, IL 62704")])))
+        XCTAssertEqual(found.count, 1, "\(found.map(\.text))")
+        XCTAssertEqual(found.first?.kind, "address")
+    }
+
+    func testALineOfBoxesThatDriftsIsStillOneRow() {
+        let words = [100, 98, 96].enumerated().map { Word(text: "x\($0.offset)", rect: CGRect(x: CGFloat($0.offset) * 30, y: CGFloat($0.element) - 5, width: 20, height: 10)) }
+        XCTAssertEqual(PageContent.rows(of: words).count, 1)
+    }
+
+    func testAModelThatFailsIsNotAnEmptyResult() {
+        struct Broken: PageDetector {
+            let id = "broken"
+            func detect(rows: [Row], profile: CompiledProfile) throws -> [[RowHit]] { throw CocoaError(.featureUnsupported) }
+        }
+        var e = Engine(); e.pageDetectors = [Broken()]
+        let content = page([Word(text: "hello", rect: CGRect(x: 10, y: 10, width: 30, height: 10))])
+        XCTAssertThrowsError(try e.detect(content, profile: CompiledProfile(Profile())))
+    }
+
+    func testRepeatPassDoesNotListTheSameItemTwice() {
+        var model = Finding(Part(rect: CGRect(x: 100, y: 500, width: 80, height: 10), kind: "account", text: "725119 C70/436", covers: "725119 C70/436", detector: "gliner2-pii"), page: 0)
+        model.context = "Control number 725119 C70/436"
+        let words = [Word(text: "725119", rect: CGRect(x: 100, y: 500, width: 40, height: 10)), Word(text: "C70/436", rect: CGRect(x: 143, y: 500, width: 37, height: 10))]
+        let out = Engine().repeats(in: [page(words)], of: [model], profile: CompiledProfile(Profile()))
+        XCTAssertEqual(out.count, 1)
+    }
+}
+
+final class RescanTests: XCTestCase {
+    private func f(_ kind: String, _ x: CGFloat, _ w: CGFloat, detector: String = "patterns") -> Finding {
+        Finding(Part(rect: CGRect(x: x, y: 100, width: w, height: 10), kind: kind, text: kind, covers: kind, detector: detector), page: 0)
+    }
+
+    func testSameItemKeepsItsIdentityAndTheChoiceMadeOnIt() {
+        var old = f("phone", 100, 60); old.enabled = false; old.chosen = true
+        let out = [old].rescanned(with: [f("phone", 101, 60)], visibleKinds: [])
+        XCTAssertEqual(out.first?.id, old.id)
+        XCTAssertEqual(out.first?.enabled, false)
+    }
+
+    func testAChoiceOnASmallItemDoesNotMoveToALargerOneAroundIt() {
+        var small = f("phone", 100, 30); small.enabled = false; small.chosen = true
+        let out = [small].rescanned(with: [f("phone", 60, 200)], visibleKinds: [])
+        XCTAssertEqual(out.first?.enabled, true, "the larger item was never approved")
+    }
+
+    func testAChoiceDoesNotMoveToTheSameWordsUnderAnotherName() {
+        // shown as an email the pattern finder found; then saved as a custom detail: that is a new item, hidden
+        var shown = Finding(Part(rect: CGRect(x: 100, y: 100, width: 60, height: 10), kind: "email", text: "a@b.co", covers: "a@b.co", detector: "patterns"), page: 0)
+        shown.enabled = false; shown.chosen = true
+        let saved = Finding(Part(rect: CGRect(x: 100, y: 100, width: 60, height: 10), kind: "custom", text: "a@b.co", covers: "a@b.co", detector: "presets"), page: 0)
+        XCTAssertEqual([shown].rescanned(with: [saved], visibleKinds: []).first?.enabled, true)
+    }
+
+    func testAnItemThatGainedAPartIsHiddenAgain() {
+        func p(_ t: String, _ x: CGFloat, _ w: CGFloat) -> Finding { Finding(Part(rect: CGRect(x: x, y: 100, width: w, height: 12), kind: "name", text: t, covers: t, detector: "m"), page: 0) }
+        var shown = p("Alexandra Morgan", 100, 150); shown.enabled = false; shown.chosen = true
+        let after = [shown].rescanned(with: Engine.grouped([p("Alexandra Morgan", 100, 150), p("Morgan Lee", 190, 90)]), visibleKinds: [])
+        XCTAssertEqual(after.count, 1)
+        XCTAssertTrue(after[0].enabled, "Lee was never shown on purpose")
+    }
+
+    func testMarksDrawnByHandSurvive() {
+        let mark = f("manual", 300, 50, detector: "manual")
+        let out = [f("phone", 100, 60), mark].rescanned(with: [f("phone", 100, 60)], visibleKinds: [])
+        XCTAssertTrue(out.contains { $0.id == mark.id })
+    }
+
+    func testKindsLeftVisibleByDefaultStartVisible() {
+        XCTAssertEqual([Finding]().rescanned(with: [f("otherName", 100, 60)], visibleKinds: ["otherName"]).first?.enabled, false)
+    }
+}
+
+final class DetailsStoreTests: XCTestCase {
+    /// Saving needs no prompt. What lands in the Keychain must not contain the values. (Reading is not tested here:
+    /// it asks for Touch ID, by design.)
+    func testSavedDetailsAreSealed() throws {
+        let store = ProfileStore(service: "app.rinsed.tests.\(UUID().uuidString)")
+        defer { store.delete() }
+        try XCTSkipUnless(store.save(profile([(.ssn, "600-35-7004"), (.name, "Elizabeth Waters")])), "no Secure Enclave on this machine")
+        let stored = try XCTUnwrap(store.storedBytes)
+        XCTAssertNil(stored.range(of: Data("600-35-7004".utf8)))
+        XCTAssertNil(stored.range(of: Data("Elizabeth".utf8)))
+        XCTAssertTrue(store.exists)
+        XCTAssertTrue(store.delete())
+        XCTAssertFalse(store.exists)
+    }
+}
+
+/// Cases from the second independent review. Each one failed before its fix.
+final class ReviewRoundTwoTests: XCTestCase {
+    func testAPINSplitOneDigitPerBoxIsFound() {
+        let p = CompiledProfile(profile([(.pin, "4821")]))
+        let boxes = row([("PIN", 10, 20), ("4", 40, 8), ("8", 52, 8), ("2", 64, 8), ("1", 76, 8)])
+        XCTAssertEqual(PresetDetector().detect(row: boxes, profile: p).map(\.kind), ["pin"])
+        let attached = row([("PIN:4821", 10, 60)])
+        XCTAssertEqual(PresetDetector().detect(row: attached, profile: p).map(\.kind), ["pin"])
+        let longer = row([("Ref", 10, 20), ("148219", 40, 40)])
+        XCTAssertEqual(PresetDetector().detect(row: longer, profile: p).count, 0, "never part of a longer number")
+    }
+
+    func testAPINIsFoundBesideAnotherNumberFurtherAlongTheLine() {
+        let p = CompiledProfile(profile([(.pin, "4821")]))
+        let line = row([("PIN:4821", 10, 60), ("2026", 300, 30)])
+        XCTAssertEqual(PresetDetector().detect(row: line, profile: p).map(\.kind), ["pin"], "a year further along must not hide the PIN from the match")
+        let columns = row([("48", 10, 14), ("21", 300, 14)])
+        XCTAssertEqual(PresetDetector().detect(row: columns, profile: p).count, 0, "two table columns are not one number")
+    }
+
+    func testAPINPrintedOneDigitPerWideBoxIsFound() {
+        // 6-point digits centred in 20-point boxes: 14 points of space between one digit and the next
+        let p = CompiledProfile(profile([(.pin, "4821")]))
+        let boxes = row([("4", 107, 6), ("8", 127, 6), ("2", 147, 6), ("1", 167, 6)])
+        XCTAssertEqual(PresetDetector().detect(row: boxes, profile: p).map(\.kind), ["pin"])
+    }
+
+    func testAShortStreetLineOnlyMatchesWholeWords() {
+        let learned = CompiledProfile(repeating: [(kind: "address", text: "1 May St")], never: [])
+        let payment = row([("31", 10, 14), ("May", 28, 24), ("STAPLES", 56, 50)])
+        XCTAssertTrue(PresetDetector(id: "repeat").detect(row: payment, profile: learned).isEmpty, "a date and a shop are not that street")
+        let street = row([("1", 10, 8), ("May", 22, 24), ("St", 50, 14)])
+        XCTAssertFalse(PresetDetector(id: "repeat").detect(row: street, profile: learned).isEmpty)
+        // a street the person saved is found wherever it is, including stuck to a label
+        let saved = CompiledProfile(profile([(.address, "12 Oak St, Boston MA 02115")]))
+        XCTAssertFalse(PresetDetector().detect(row: row([("Address:12", 10, 60), ("Oak", 74, 22), ("St", 100, 14)]), profile: saved).isEmpty)
+    }
+
+    private func part(_ kind: String, _ text: String, _ x: CGFloat, _ w: CGFloat, y: CGFloat = 100, by: String = "m") -> Finding {
+        Finding(Part(rect: CGRect(x: x, y: y, width: w, height: 12), kind: kind, text: text, covers: text, detector: by), page: 0)
+    }
+
+    func testOverlappingPartsOfTheSameKindAreOneItemThatListsEverything() {
+        let out = Engine.grouped([part("name", "Alexandra Morgan", 100, 150), part("name", "Morgan Lee", 190, 90)])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].parts.count, 2, "both parts are kept as found")
+        XCTAssertTrue(out[0].text.contains("Alexandra Morgan") && out[0].text.contains("Morgan Lee"))
+    }
+
+    func testOverlappingPartsOfDifferentKindsAreOneBarWithOneSwitch() {
+        let out = Engine.grouped([part("phone", "555-010-9999", 100, 80), part("account", "010-9999", 130, 50)])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].kinds, ["phone", "account"])
+        XCTAssertFalse(out[0].startsVisible(["phone"]), "visible by default only if every kind in it is")
+        XCTAssertTrue(out[0].startsVisible(["phone", "account"]))
+    }
+
+    func testTwoMatchesInsideOneWordAreBothKept() {
+        // "alice@example.com/123-45-6789" is one word: an email and an SSN with the same box
+        func p(_ kind: String, _ text: String, by: String) -> Finding {
+            Finding(Part(rect: CGRect(x: 100, y: 100, width: 190, height: 12), kind: kind, text: text, covers: "alice@example.com/123-45-6789", detector: by), page: 0)
+        }
+        let out = Engine.grouped(Engine.distinct([p("email", "alice@example.com", by: "presets"), p("ssn", "123-45-6789", by: "patterns")]))
+        XCTAssertEqual(out.count, 1, "one bar, one switch")
+        XCTAssertEqual(out[0].kinds, ["email", "ssn"])
+        XCTAssertFalse(out[0].startsVisible(["email"]), "leaving emails visible must not show the SSN")
+        XCTAssertTrue(out[0].text.contains("123-45-6789") && out[0].text.contains("alice@example.com"))
+    }
+
+    func testTheSameTextReadAFewPointsToOneSideKeepsBothBoxes() {
+        // a scan's own text layer sits 16 points left of what is printed; the OCR box is the right one
+        let out = Engine.grouped(Engine.distinct([part("ssn", "123-45-6789", 20, 100, by: "patterns"), part("ssn", "123-45-6789", 36, 100, by: "patterns")]))
+        XCTAssertEqual(out.count, 1)
+        XCTAssertTrue(out[0].boxes.contains { $0.minX <= 20 && $0.maxX >= 136 }, "covered from the first box's start to the second's end")
+    }
+
+    func testARowNamesTwoPartsSideBySideHoweverAlike() {
+        let out = Engine.grouped([part("name", "John", 100, 30, by: "presets"), part("name", "Johnson", 133, 50, by: "presets")])
+        XCTAssertEqual(out.count, 1); XCTAssertEqual(out[0].text, "John Johnson")
+    }
+
+    func testAnAddressBlockSurvivesAnotherKindOfPartInTheItem() {
+        // street, and two points under it only "MA 02115" of "Boston MA 02115"; "Washington" is also a saved surname
+        let out = Engine.grouped([part("address", "12 Washington Avenue", 100, 160, y: 114), part("address", "MA 02115", 150, 60, y: 100),
+                                  part("name", "Washington", 118, 70, y: 114, by: "presets")])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertTrue(out[0].boxes.contains { $0.contains(CGPoint(x: 120, y: 106)) }, "the town before the state is still covered")
+    }
+
+    func testTheSameWordsUnderTwoNamesAreOneRowThatIsBothKinds() {
+        let out = Engine.grouped(Engine.distinct([part("otherName", "Austin", 100, 40), part("address", "Austin", 100, 40)]))
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].kinds, ["otherName", "address"])
+        XCTAssertEqual(out[0].text, "Austin", "said once")
+        XCTAssertFalse(out[0].startsVisible(["otherName"]), "a city is not left visible because it could also be a name")
+        // found twice as the same kind of thing, it is one part
+        XCTAssertEqual(Engine.distinct([part("phone", "555-010-9999", 100, 80, by: "patterns"), part("phone", "555-010-9999", 100, 80)]).count, 1)
+    }
+
+    func testNeverHideCoversOnlyWhatTheRowNames() {
+        // a PIN that happens to sit inside an email address, in one box
+        func p(_ kind: String, _ text: String) -> Finding {
+            Finding(Part(rect: CGRect(x: 100, y: 100, width: 150, height: 12), kind: kind, text: text, covers: "sales4821@example.com", detector: "presets"), page: 0)
+        }
+        let out = Engine.grouped(Engine.distinct([p("email", "sales4821@example.com"), p("pin", "4821")]))
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].named.map(\.text), ["sales4821@example.com"])
+        XCTAssertEqual(out[0].kinds, ["email", "pin"], "but it is still a PIN as far as showing it goes")
+    }
+
+    func testUnitsAreWholeWordsAndMayBeShort() {
+        let p = CompiledProfile(profile([(.address, "12 Oak St Apt 7, Boston, MA 02115")]))
+        XCTAssertFalse(PresetDetector().detect(row: row([("Apt", 10, 20), ("7", 34, 8)]), profile: p).isEmpty)
+        XCTAssertTrue(PresetDetector().detect(row: row([("Apt", 10, 20), ("71", 34, 12)]), profile: p).isEmpty, "Apt 7 is not Apt 71")
+        XCTAssertFalse(PresetDetector().detect(row: row([("12", 10, 12), ("Oak", 26, 22), ("St", 52, 14)]), profile: p).isEmpty)
+        let first = CompiledProfile(profile([(.address, "Unit 35 980 Henry Basin, West Manuel VIC 2823")]))
+        XCTAssertFalse(PresetDetector().detect(row: row([("980", 10, 18), ("Henry", 32, 30), ("Basin", 66, 28)]), profile: first).isEmpty)
+    }
+
+    func testAnAddressOverSeveralLinesIsCoveredAsOneBlock() {
+        // the model caught the street and only the ZIP under it: the town before the ZIP is covered too
+        let out = Engine.grouped([part("address", "1200 Long Meadow Avenue", 100, 200, y: 114), part("address", "49048", 180, 40, y: 100)])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertTrue(out[0].boxes.contains { $0.contains(CGPoint(x: 120, y: 106)) })
+    }
+
+    func testFormBoxesOfOneAddressAreOneItemButNotOneBlock() {
+        // street in one box, city in the box below, a printed label between them (14 points apart)
+        let out = Engine.grouped([part("address", "63311 Patricia Spurs", 100, 120, y: 126), part("address", "Judithburgh", 100, 70, y: 100)])
+        XCTAssertEqual(out.count, 1, "one address, one switch")
+        XCTAssertEqual(out[0].boxes.count, 2)
+        XCTAssertFalse(out[0].boxes.contains { $0.contains(CGPoint(x: 120, y: 119)) }, "the label between the boxes stays readable")
+    }
+
+    func testAddressesFarApartStayTwoItems() {
+        XCTAssertEqual(Engine.grouped([part("address", "1 Elm St", 100, 80, y: 160), part("address", "9 Oak Ave", 100, 80, y: 100)]).count, 2)
+    }
+
+    func testAnAddressBlockStopsAtTheEndOfAShortLine() {
+        // a long street line over a short town line, with the amount due printed to the right of the town
+        let out = Engine.grouped([part("address", "1200 Long Meadow Avenue", 100, 200, y: 114), part("address", "Ely", 100, 30, y: 100)])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertFalse(out[0].boxes.contains { $0.contains(CGPoint(x: 250, y: 106)) }, "the amount beside the short line stays readable")
+        XCTAssertTrue(out[0].boxes.contains { $0.contains(CGPoint(x: 110, y: 113)) }, "no gap between the lines")
+    }
+
+    func testAUnitOnItsOwnLineInsideAnAddressIsCovered() throws {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 10)) }
+        let words = [w("79", 100, 130, 12), w("King", 115, 130, 24), w("Lock", 142, 130, 24),
+                     w("#18", 100, 116, 18), w("Invoice", 300, 116, 40), w("4471", 344, 116, 24),
+                     w("Raymouth,", 100, 102, 50), w("ME", 153, 102, 16), w("98073", 172, 102, 30)]
+        let found = try Engine().detect(PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]), profile: CompiledProfile(profile([(.address, "79 King Lock #18, Raymouth, ME 98073")])))
+        let address = try XCTUnwrap(found.first { $0.kind == "address" })
+        XCTAssertTrue(address.parts.contains { $0.text == "#18" }, "\(found.map(\.text))")
+        XCTAssertFalse(address.boxes.contains { $0.contains(CGPoint(x: 320, y: 121)) }, "the invoice number in the next column is not part of it")
+    }
+
+    func testTheRestOfAnAddressLineIsCoveredButNotTheAmountAcrossFromIt() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 10)) }
+        let words = [w("46757", 100, 130, 30), w("Ruiz", 133, 130, 22), w("Bridge", 158, 130, 32), w("Apartment", 193, 130, 50), w("271", 246, 130, 18),
+                     w("Lisa", 100, 117, 22), w("AK", 125, 117, 14), w("49048", 142, 117, 30), w("$608.64", 380, 117, 40)]
+        let street = Finding(Part(rect: CGRect(x: 99, y: 129, width: 166, height: 12), kind: "address", text: "46757 Ruiz Bridge Apartment 271", covers: "46757 Ruiz Bridge Apartment 271", detector: "m"), page: 0)
+        let town = Finding(Part(rect: CGRect(x: 99, y: 116, width: 24, height: 12), kind: "address", text: "Lisa", covers: "Lisa", detector: "m"), page: 0)
+        let more = Engine.lineEnds([street, town], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]))
+        XCTAssertEqual(more.map(\.text), ["AK 49048"])
+    }
+
+    func testASavedAddressIsFoundWithItsUnitWrittenSeparately() {
+        let us = CompiledProfile(profile([(.address, "706 Santana Pines Apt 13A, Kiddshire, TX 87377")]))
+        XCTAssertFalse(PresetDetector().detect(row: row([("706", 10, 18), ("Santana", 32, 40), ("Pines", 76, 28)]), profile: us).isEmpty)
+        XCTAssertFalse(PresetDetector().detect(row: row([("APT", 10, 20), ("13A", 34, 18)]), profile: us).isEmpty)
+        let au = CompiledProfile(profile([(.address, "35/980 Henry Basin, West Manuel VIC 2823")]))
+        XCTAssertFalse(PresetDetector().detect(row: row([("980", 10, 18), ("Henry", 32, 30), ("Basin", 66, 28)]), profile: au).isEmpty)
+        XCTAssertFalse(PresetDetector().detect(row: row([("Unit", 10, 22), ("35", 36, 12)]), profile: au).isEmpty)
+    }
+
+    func testOtherItemsCoverTheirPartsOnly() {
+        let out = Engine.grouped([part("name", "Jordan", 100, 40), part("name", "Reyes", 143, 40)])
+        XCTAssertEqual(out.count, 1); XCTAssertEqual(out[0].boxes.count, 1)
+        XCTAssertFalse(out[0].boxes[0].contains(CGPoint(x: 200, y: 106)))
+    }
+
+    func testGroupingNeverLosesOrAltersAPart() {
+        var rng = SystemRandomNumberGenerator()
+        for _ in 0..<200 {
+            let pieces = (0..<Int.random(in: 1...12, using: &rng)).map { i in
+                part(["name", "ssn", "address", "phone"].randomElement(using: &rng)!, "t\(i)", CGFloat.random(in: 0...300, using: &rng), CGFloat.random(in: 10...120, using: &rng), y: CGFloat(Int.random(in: 0...4, using: &rng)) * 14)
+            }
+            let out = Engine.grouped(pieces)
+            XCTAssertEqual(Set(out.flatMap(\.parts)), Set(pieces.flatMap(\.parts)))
+            XCTAssertEqual(out.flatMap(\.parts).count, pieces.count)
+            for f in out {
+                for p in f.parts {
+                    XCTAssertTrue(f.boxes.contains { $0.insetBy(dx: -0.001, dy: -0.001).contains(p.rect) }, "every part is covered by the item it is in: \(p.rect) of \(f.kinds) in \(f.boxes) from \(f.parts.map(\.rect))")
+                    XCTAssertTrue(normalized(f.text).contains(normalized(p.text)), "the row names everything its switch controls")
+                }
+            }
+        }
+    }
+
+    func testTheSameDigitsWrittenTwoWaysAreNotTheSameThing() {
+        XCTAssertFalse(Part.sameWriting("123-45-6789", "12-3456789"))
+        XCTAssertTrue(Part.sameWriting("Jane  Smith", "jane smith"))
+    }
+
+    func testAStreetLineWithAHouseNumberIsLookedForAgain() {
+        let learned = CompiledProfile(repeating: [(kind: "address", text: "12 Oak St")], never: [])
+        XCTAssertFalse(PresetDetector(id: "repeat").detect(row: row([("12", 10, 14), ("Oak", 28, 24), ("St", 56, 14)]), profile: learned).isEmpty)
+    }
+
+    func testAChoiceDoesNotCarryOverToABoxThatGrew() {
+        var old = Finding(Part(rect: CGRect(x: 100, y: 100, width: 70, height: 12), kind: "name", text: "Jordan", covers: "Jordan", detector: "m"), page: 0)
+        old.enabled = false; old.chosen = true
+        let grown = Finding(Part(rect: CGRect(x: 100, y: 100, width: 100, height: 12), kind: "name", text: "Jordan Reyes", covers: "Jordan Reyes", detector: "m"), page: 0)
+        let after = [old].rescanned(with: [grown], visibleKinds: [])
+        XCTAssertEqual(after.count, 1)
+        XCTAssertTrue(after[0].enabled, "the surname was never shown on purpose, so the grown item starts hidden")
+        XCTAssertNotEqual(after[0].id, old.id)
+    }
+
+    func testTheSameItemStillKeepsItsChoice() {
+        var old = Finding(Part(rect: CGRect(x: 100, y: 100, width: 70, height: 12), kind: "name", text: "Jordan Reyes", covers: "Jordan Reyes", detector: "m"), page: 0)
+        old.enabled = false; old.chosen = true
+        let again = Finding(Part(rect: CGRect(x: 100, y: 100, width: 71, height: 12), kind: "name", text: "Jordan Reyes", covers: "Jordan Reyes", detector: "m"), page: 0)
+        let after = [old].rescanned(with: [again], visibleKinds: [])
+        XCTAssertFalse(after[0].enabled); XCTAssertEqual(after[0].id, old.id)
+    }
+}

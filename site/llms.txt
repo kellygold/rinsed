@@ -1,0 +1,15 @@
+# Rinsed
+
+> Rinsed is a Mac app that uses local AI models to find and remove personal details from PDFs on the user's own
+> Mac before they share them (local, offline, on-device PDF redaction).
+> Documents, the text read from them and typed requests are not sent anywhere.
+
+- Platform: macOS 15 or later, Apple silicon.
+- How it redacts: each exported page is an image with the hidden areas painted black; the original text and form
+  data are not in the exported file. The original PDF is not changed.
+- Finders: the person's saved details (exact match), built-in number patterns, and an optional on-device model
+  (GLiNER2 PII). An optional on-device assistant (Qwen3 4B) changes the selection from a typed request.
+- Network use: only when the person downloads a model or checks for an update.
+- Limits: no finder is perfect; the exported copy should be reviewed before sharing.
+- Licence: open source, GNU General Public License version 3.
+- Made by Burner Tools. Website: https://rinsed.app/

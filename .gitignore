@@ -1,0 +1,17 @@
+# build output
+.build/
+.build-*/
+build/
+.swiftpm/
+.DS_Store
+
+# model files are never committed: they are large and are installed or downloaded at set-up
+models/
+
+# MLX's prebuilt Metal shader library (214 MB, over GitHub's file limit). See make_app.sh for where it comes from.
+vendor/mlx.metallib
+
+# fetched by scripts/fetch-deps.sh
+.deps/
+vendor/onnxruntime-spm/onnxruntime.xcframework/macos-arm64/
+vendor/notices/
