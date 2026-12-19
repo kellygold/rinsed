@@ -613,4 +613,39 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertFalse(scanned(["wages", "85,199.40", "5.2"]), "nor loosely, on a scan")
         XCTAssertFalse(scanned(["1,994,000", "23"]))
     }
+
+    func testASurnameWrittenFirstAndTheAddresseeAboveAStreet() {
+        func line(_ t: String, _ x: CGFloat, _ y: CGFloat) -> [Word] {
+            var out: [Word] = [], at = x
+            for part in t.split(separator: " ").map(String.init) { let width = CGFloat(part.count) * 5; out.append(Word(text: part, rect: CGRect(x: at, y: y, width: width, height: 8))); at += width + 3 }
+            return out
+        }
+        func piece(_ words: [Word], _ kind: String) -> Finding {
+            let text = words.map(\.text).joined(separator: " ")
+            return Finding(Part(rect: words.reduce(CGRect.null) { $0.union($1.rect) }, kind: kind, text: text, covers: text, detector: "model", line: text), page: 0)
+        }
+        let patient = line("Patient: Marsh, Jordan Taylor (M)", 54, 700)
+        let letter = line("MR JORDAN MARSH", 54, 612) + line("12 Oak St", 54, 600)
+        let clinic = line("Rose Medical Center", 300, 612) + line("4567 E 9th Ave", 300, 600)
+        let pieces = [piece(Array(patient[2...3]), "name"), piece(Array(letter[3...5]), "address"), piece(Array(clinic[3...6]), "address")]
+        let found = Set(Engine.nameParts(pieces, in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: patient + letter + clinic])).map(\.text))
+        XCTAssertEqual(found, ["Marsh,", "JORDAN MARSH"])
+        // a state on its own places nobody; with the rest of an address it stays hidden
+        var all = [piece(line("CA", 400, 300), "address"), piece(line("NSW", 54, 200), "address"), piece(line("12 Oak St Manly", 54, 212), "address")]
+        Engine.dropLoneRegions(&all)
+        XCTAssertEqual(all.map(\.text), ["NSW", "12 Oak St Manly"])
+    }
+
+    func testAustralianMobileNumbersAndOtherBuiltInShapes() {
+        func kinds(_ words: [String]) -> [String] {
+            PatternDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 70), 60) }), profile: CompiledProfile(profile([]))).map(\.kind)
+        }
+        XCTAssertEqual(kinds(["Mobile", "0412345678"]), ["phone"])
+        XCTAssertEqual(kinds(["Mobile", "0412", "345", "678"]), ["phone"])
+        XCTAssertEqual(kinds(["Call", "+61", "412", "345", "678"]), ["phone"])
+        XCTAssertEqual(kinds(["Total", "10412345678"]), [])
+        XCTAssertEqual(kinds(["NI", "QQ", "12", "34", "56", "C"]), ["ssn"])
+        XCTAssertEqual(kinds(["SSN", "***_**-8670"]), ["ssn"])
+        XCTAssertEqual(kinds(["Case", "9:25-cv-85421"]), ["account"])
+    }
 }

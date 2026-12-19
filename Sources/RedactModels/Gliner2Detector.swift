@@ -68,6 +68,18 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
     /// anything shaped like money is thrown out before it becomes a box.
     /// (Text recognition often reads the comma in "152,934.98" as a full stop, so either mark may group thousands.)
     private static let money = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?$|^[($-]*\d+\.\d{2,3}\)?%?$"#)
+    /// "landlord", "the tenant", "Patient", "M": a party's role in a contract or a form's own word is not a person's name.
+    static func notAName(_ t: String, kind: String) -> Bool {
+        guard kind.lowercased().hasSuffix("name") else { return false }
+        let words = t.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        if t.filter(\.isLetter).count < 2 { return true }
+        if !t.contains(where: \.isUppercase) { return true }
+        return !words.isEmpty && words.allSatisfy { roles.contains($0) }
+    }
+    static let roles: Set<String> = ["the", "a", "an", "of", "and", "or", "landlord", "landlords", "tenant", "tenants", "agent", "occupant", "occupants", "patient", "hospital",
+        "lessor", "lessee", "buyer", "seller", "vendor", "purchaser", "borrower", "lender", "employer", "employee", "client", "customer", "applicant", "guarantor", "insured",
+        "insurer", "plaintiff", "defendant", "claimant", "respondent", "provider", "doctor", "physician", "nurse", "member", "owner", "party", "parties", "company", "language",
+        "aka", "dependent", "child", "spouse", "guardian", "witness", "signature", "name", "shop", "overleaf", "male", "female", "you", "your", "we", "our"]
     static func looksLikeMoney(_ t: String) -> Bool {
         // every piece of it has to be an amount: "1,837.64 537.02" is two amounts, "1,837.64 Elm St" is not
         let pieces = t.split(separator: " ")
@@ -229,6 +241,7 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                     let chars = Array(rows[r].text)
                     let found = String(chars[range.lo...range.hi])
                     if Self.looksLikeMoney(found) { continue }
+                    if Self.notAName(found, kind: labels[span.label].kind) { continue }
                     // a date written out cleanly is a date, not an ID or an account number
                     if labels[span.label].kind != "dateOfBirth", Self.numericKinds.contains(labels[span.label].kind),
                        found.range(of: #"^\d{4}-\d{2}-\d{2}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$"#, options: .regularExpression) != nil { continue }

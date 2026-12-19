@@ -354,6 +354,7 @@ public struct PatternDetector: Detector {
         ("docket", "account", #"(?<![\w:])\d{1,2}:\d{2}-[a-z]{2}-\d{4,6}(?![\w-])"#),             // US court case: 9:25-cv-85421
         ("ein", "taxId", #"(?<!\d)\d{2}-\d{7}(?!\d)"#),
         ("phone", "phone", #"(?<!\d)\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?!\d)"#),
+        ("phone", "phone", #"(?<![\d+])(?:\+61 ?4|04)\d{2} ?\d{3} ?\d{3}(?!\d)"#),   // Australian mobile: 0412 345 678, +61 412 345 678
         ("email", "email", #"[\w.+-]+@[\w-]+\.[\w.]+"#),
     ].map { Pattern(name: $0.0, kind: $0.1, regex: try! NSRegularExpression(pattern: $0.2)) }
     static let sixDigits = try! NSRegularExpression(pattern: #"(?<![\d.,$-])\d{6}(?![\d.,-])"#)

@@ -131,10 +131,12 @@ public struct Engine: Sendable {
         pieces += Self.cityLines(pieces, in: content)
         pieces += Self.bornDates(pieces, in: content)
         pieces += Self.strays(pieces, in: content)
+        pieces += Self.nameParts(pieces, in: content)
         pieces += Self.linesBetween(pieces, in: content)
         pieces += Self.lineEnds(pieces, in: content)
         pieces += Self.wraps(pieces, in: content)
         pieces += Self.captioned(pieces, in: content).filter { !profile.never.contains(normalized($0.text)) }
+        Self.dropLoneRegions(&pieces)
         // Once the app knows who you are, a name it does not recognise belongs to someone else: a payee, an
         // employer, a preparer. Those are a separate kind so they can be left visible without exposing you.
         // A name that overlaps one of yours is at least partly yours, and is not relabelled.
@@ -384,6 +386,76 @@ public struct Engine: Sendable {
         }
         return found
     }
+    /// Parts of a name that the model leaves out because they read as ordinary words:
+    /// the surname written first ("Marsh, Jordan Taylor"), and the addressee on the line above a street address
+    /// ("MR JORDAN MARSH" over "12 Oak St").
+    static func nameParts(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        var found: [Finding] = []
+        func taken(_ r: CGRect) -> Bool { (pieces + found).contains { $0.rect.intersection(r).area > 0.5 * r.area } }
+        func add(_ run: [Word], _ row: [Word]) {
+            let rect = run.reduce(CGRect.null) { $0.union($1.rect) }, text = run.map(\.text).joined(separator: " ")
+            found.append(Finding(Part(rect: rect.insetBy(dx: -1, dy: -1), kind: "name", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+        }
+        for source in [TextSource.textLayer, .formFields, .ocr] {
+            let rows = content.rows(source)
+            for (r, row) in rows.enumerated() {
+                for p in pieces where p.page == content.index {
+                    guard let first = row.firstIndex(where: { p.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }) else { continue }
+                    let h = row[first].rect.height
+                    if p.kind.lowercased().hasSuffix("name") {
+                        guard first > 0 else { continue }
+                        let w = row[first - 1]
+                        if w.text.hasSuffix(","), w.text.count >= 3, matches(placeWord, w.text), row[first].rect.minX - w.rect.maxX < 1.2 * h, !taken(w.rect) { add([w], row) }
+                    } else if p.kind == "address", r > 0, row[first].text.first?.isNumber == true || units.contains(row[first].text.lowercased()) {
+                        // the line above the street, starting at the same left edge: two to four capitalised words and nothing else
+                        let above = rows[r - 1]
+                        guard above[0].rect.midY - row[first].rect.midY < 2.4 * h, let a = above.firstIndex(where: { abs($0.rect.minX - row[first].rect.minX) < 4 }) else { continue }
+                        var b = a
+                        while b + 1 < above.count, above[b + 1].rect.minX - above[b].rect.maxX < 1.2 * h { b += 1 }
+                        if a > 0, above[a].rect.minX - above[a - 1].rect.maxX < 1.2 * h { continue }
+                        var run = Array(above[a...b])
+                        if let t = run.first?.text.lowercased().trimmingCharacters(in: .punctuationCharacters), ["mr", "mrs", "ms", "miss", "dr", "mx"].contains(t) { run.removeFirst() }
+                        guard (2...4).contains(run.count), run.allSatisfy({ matches(nameWord, $0.text) && !notNames.contains($0.text.lowercased()) }),
+                              !run.contains(where: { taken($0.rect) }) else { continue }
+                        add(run, above)
+                    }
+                }
+            }
+        }
+        return found
+    }
+    /// A state or a country on its own ("CA", "Colorado", "US") places nobody.
+    /// It is kept when it sits with the rest of an address: beside another part on its line, or on the line under or over one.
+    static func dropLoneRegions(_ pieces: inout [Finding]) {
+        let all = pieces
+        pieces.removeAll { p in
+            guard p.kind == "address", onlyARegion(p.text) else { return false }
+            let h = max(p.rect.height, 8)
+            return !all.contains { o in
+                guard o.kind == "address", o.page == p.page, o.rect != p.rect, !onlyARegion(o.text) else { return false }
+                let sameLine = abs(o.rect.midY - p.rect.midY) < 0.6 * h && max(o.rect.minX - p.rect.maxX, p.rect.minX - o.rect.maxX) < 14 * h
+                let stacked = abs(o.rect.midY - p.rect.midY) < 4 * h && o.rect.minX < p.rect.maxX + 6 * h && o.rect.maxX > p.rect.minX - 6 * h
+                return sameLine || stacked || o.rect.intersects(p.rect)
+            }
+        }
+    }
+    static func onlyARegion(_ t: String) -> Bool {
+        guard !t.contains(where: \.isNumber) else { return false }
+        let parts = t.lowercased().split(whereSeparator: { ",()".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.allSatisfy { $0.count <= 2 || regions.contains($0) }
+    }
+    static let regions: Set<String> = ["usa", "united states", "australia", "state", "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware",
+        "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota",
+        "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma",
+        "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin",
+        "wyoming", "new south wales", "nsw", "victoria", "vic", "queensland", "qld", "tasmania", "tas", "south australia", "western australia", "northern territory", "act"]
+
+    private static let nameWord = try! NSRegularExpression(pattern: #"^[A-Z][A-Za-z'-]*\.?$"#)
+    /// Words of an organisation's or a form's line above an address, never of a person's name.
+    private static let notNames: Set<String> = ["medical", "center", "centre", "hospital", "clinic", "pharmacy", "health", "healthcare", "services", "service", "group", "department",
+        "office", "university", "imaging", "company", "co", "corp", "inc", "llc", "ltd", "pty", "bank", "the", "of", "and", "for", "to", "attn", "po", "box", "level", "unit", "suite",
+        "billing", "address", "mailing", "street", "home", "property", "premises", "remit", "payment", "payments", "customer", "account", "statement", "return", "ship", "bill",
+        "city", "council", "insurance", "agency", "associates", "partners", "school", "college", "church", "store", "shop", "labs", "laboratory", "physicians", "surgery", "care"]
     private static let initial = try! NSRegularExpression(pattern: #"^[A-Z]\.?$"#)
     private static let strayDigits = try! NSRegularExpression(pattern: #"^[|\[\]]?\d{1,3}[|\]]?$"#)
     private static let strayPrefix = try! NSRegularExpression(pattern: #"^[A-Z]{2}$"#)
