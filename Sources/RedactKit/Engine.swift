@@ -118,6 +118,7 @@ public struct Engine: Sendable {
         var pieces = Self.distinct(out)
         Self.streets(&pieces, in: content)
         pieces += Self.tails(pieces, in: content)
+        pieces += Self.cityLines(pieces, in: content)
         pieces += Self.strays(pieces, in: content)
         pieces += Self.linesBetween(pieces, in: content)
         pieces += Self.lineEnds(pieces, in: content)
@@ -177,9 +178,9 @@ public struct Engine: Sendable {
                           !matches(postcode, row[j].text) else { continue }
                     let rest = Array(row[(j + 1)...].prefix(5))
                     guard rest[0].rect.minX - row[j].rect.maxX < 1.5 * p.rect.height,
-                          let at = rest.firstIndex(where: { matches(postcode, $0.text) }), at > 0,
-                          rest[..<at].allSatisfy({ matches(placeWord, $0.text) && !months.contains(String($0.text.prefix(3)).lowercased()) }) else { continue }
-                    let afterState = matches(state, rest[at - 1].text)
+                          let at = rest.firstIndex(where: { matches(postcode, $0.text) }), at > 0 || matches(state, row[j].text),
+                          rest[..<at].allSatisfy({ matches(placeWord, $0.text) && !isMonth($0.text) }) else { continue }
+                    let afterState = matches(state, at > 0 ? rest[at - 1].text : row[j].text)
                     let digits = rest[at].text.prefix { $0.isNumber }.count
                     guard afterState || (digits == 5 && row[j].text.hasSuffix(",")) else { continue }
                     let run = Array(rest[...at])
@@ -192,6 +193,58 @@ public struct Engine: Sendable {
         }
         return found
     }
+
+    /// The last line of a postal address, which needs no model to recognise: "Martinchester, DC 29575", "New Jay NSW 2615".
+    /// Up to three place words, a real state, and a postcode of the right length. The street line directly above it,
+    /// starting at the same left edge with a house number, is taken with it.
+    static func cityLines(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        var found: [Finding] = []
+        func add(_ run: [Word], _ row: [Word]) {
+            let rect = run.reduce(CGRect.null) { $0.union($1.rect) }.insetBy(dx: -1, dy: -1)
+            guard !(pieces + found).contains(where: { $0.rect.intersection(rect).area > 0.6 * rect.area }) else { return }
+            let text = run.map(\.text).joined(separator: " ")
+            found.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+        }
+        for source in [TextSource.textLayer, .formFields, .ocr] {
+            let rows = content.rows(source)
+            for (r, row) in rows.enumerated() {
+                for z in row.indices where z >= 2 {
+                    let code = row[z].text.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:)"))
+                    let st = row[z - 1].text.trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
+                    let us = usStates.contains(st) && code.range(of: #"^\d{5}(-\d{4})?$"#, options: .regularExpression) != nil
+                    let au = auStates.contains(st) && code.range(of: #"^\d{4}$"#, options: .regularExpression) != nil
+                    guard us || au, row[z].rect.minX - row[z - 1].rect.maxX < 2 * row[z].rect.height else { continue }
+                    // the place: capitalised words running back from the state, ending at a comma, a gap or three words
+                    var from = z - 1
+                    while from > 0, z - 1 - from < 3, matches(placeWord, row[from - 1].text), !isMonth(row[from - 1].text),
+                          row[from].rect.minX - row[from - 1].rect.maxX < 1.2 * row[z].rect.height,
+                          from == z - 1 || !row[from - 1].text.hasSuffix(",") { from -= 1 }
+                    guard from < z - 1 else { continue }
+                    // the street line above, at the same left edge: a house number and one to four capitalised words
+                    let left = row[from].rect.minX, h = row[z].rect.height
+                    var street: ([Word], [Word])?
+                    for above in rows[..<r].reversed() {
+                        guard above[0].rect.midY - row[z].rect.midY < 5.5 * h else { break }
+                        guard let a = above.firstIndex(where: { abs($0.rect.minX - left) < 4 }), matches(streetNumber, above[a].text) else { continue }
+                        var b = a + 1
+                        while b < above.count, b - a <= 4, matches(placeWord, above[b].text), above[b].rect.minX - above[b - 1].rect.maxX < 1.2 * h { b += 1 }
+                        if b - a >= 2 { street = (Array(above[a..<b]), above) }
+                        break
+                    }
+                    // Two capitals and five digits also end "Invoice OR 97201": with a two-letter state, the place must
+                    // end in a comma or have its street above it.
+                    if st.count == 2, !row[z - 2].text.hasSuffix(","), street == nil { continue }
+                    add(Array(row[from...z]), row)
+                    if let street { add(street.0, street.1) }
+                }
+            }
+        }
+        return found
+    }
+    private static let streetNumber = try! NSRegularExpression(pattern: #"^\d{1,6}[A-Za-z]?$|^\d{1,4}/\d{1,5}$"#)
+    private static let usStates: Set<String> = ["AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT",
+        "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "PR"]
+    private static let auStates: Set<String> = ["NSW", "VIC", "QLD", "WA", "SA", "TAS", "ACT", "NT"]
 
     /// The digit a model left off the end of a number printed in boxes: it found "8053880 3" and the "1" in the first
     /// box still shows. A found number takes the lone digits (up to three) that sit hard against either end of it,
@@ -269,7 +322,9 @@ public struct Engine: Sendable {
                     // (several nine-digit numbers side by side, as in a table of dependents, read as one long run)
                     if run { guard (4...17).contains(digits) || (digits % 9 == 0 && digits <= 36) else { continue } }
                     else { guard n.count >= 5, n.count <= 20, digits >= 2, matches(idLike, text), !matches(amountOrDate, text) else { continue } }
-                    guard !(pieces + out).contains(where: { $0.page == content.index && $0.rect.intersection(rect).area > 0.2 * min($0.rect.area, rect.area) }) else { continue }
+                    // (something already found here stands, unless it covers only part of a number printed in boxes)
+                    guard !(pieces + out).contains(where: { $0.page == content.index
+                        && $0.rect.intersection(rect).area > (run ? 0.8 * rect.area : 0.2 * min($0.rect.area, rect.area)) }) else { continue }
                     // the name of the form itself: "Form 1099-INT", "Schedule K-1"
                     if !run, range.lowerBound > 0, ["form", "schedule", "forms"].contains(words[range.lowerBound - 1].text.lowercased()) { continue }
                     let beside = words[..<range.lowerBound].suffix(7).map(\.text).joined(separator: " ")
@@ -278,7 +333,14 @@ public struct Engine: Sendable {
                     // is measured from the middle of the value, not from the top of its box)
                     let lift = 0.6 * min(rect.height, 12)
                     let above = printed.filter { $0[0].rect.midY > rect.midY + lift && $0[0].rect.midY - rect.maxY < 2.6 * min(rect.height, 12) + 8 }
-                        .map { $0.filter { $0.rect.maxX > rect.minX - 40 && $0.rect.minX < rect.maxX + 40 } }.filter { !$0.isEmpty }
+                        .map { line -> [Word] in
+                            // (a box's label starts at the box's left edge, which can be well left of a short value:
+                            // the words over the value, and the words that lead up to them without a gap)
+                            guard var from = line.firstIndex(where: { $0.rect.maxX > rect.minX - 40 && $0.rect.minX < rect.maxX + 40 }) else { return [] }
+                            var back = 0
+                            while from > 0, back < 5, line[from].rect.minX - line[from - 1].rect.maxX < 1.2 * line[from].rect.height { from -= 1; back += 1 }
+                            return line[from...].filter { $0.rect.minX < rect.maxX + 40 }
+                        }.filter { !$0.isEmpty }
                         .sorted { $0[0].rect.midY < $1[0].rect.midY }.prefix(3)
                         .map { $0.map(\.text).joined(separator: " ") }.joined(separator: " | ")
                     let label = (above + " | " + beside).lowercased(), tight = label.replacingOccurrences(of: " ", with: "")
@@ -304,7 +366,7 @@ public struct Engine: Sendable {
     private static let boxDigits = try! NSRegularExpression(pattern: #"^[|$\[\]]?\d{1,9}[|\]]?$"#)
     /// A reference written as one run of capitals and digits: "E112524", "Z25-303770", "CA/25651-9", "3H99PS".
     private static let idLike = try! NSRegularExpression(pattern: #"^[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9][.,;:)]?$"#)
-    private static let amountOrDate = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?[.,;:)]?$|^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[.,;:)]?$|^(19|20)\d{2}[.,;:)]?$"#)
+    private static let amountOrDate = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?[.,;:)]?$|^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[.,;:)]?$|^(19|20)\d{2}[.,;:)]?$|^\d{1,2}[-/](19|20)\d{2}[.,;:)]?$"#)
     private static let accountCues = ["account n", "account #", "account:", "acct", "member n", "member id", "membership n", "policy n", "policy #",
         "booking ref", "confirmation n", "confirmation code", "reservation n", "control number", "customer n", "customer id", "client n", "client id",
         "patient id", "patient n", "employee id", "employee n", "claim n", "our ref", "your ref", "reference n", "loan n", "licence n", "license n",
@@ -371,7 +433,10 @@ public struct Engine: Sendable {
     }
 
     private static let postcode = try! NSRegularExpression(pattern: #"^\d{4,5}(-\d{4})?[.,;:)]?$"#)
-    private static let months: Set<String> = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    private static let months: Set<String> = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "january", "february", "march",
+        "april", "june", "july", "august", "september", "october", "november", "december"]
+    /// A month's name or its abbreviation, and not a place that begins like one ("Martinchester", "Augusta").
+    static func isMonth(_ word: String) -> Bool { months.contains(word.trimmingCharacters(in: .punctuationCharacters).lowercased()) }
     private static let state = try! NSRegularExpression(pattern: #"^[A-Z]{2,3},?$"#)
     private static let placeWord = try! NSRegularExpression(pattern: #"^[A-Z][A-Za-z.'-]*,?$"#)
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
@@ -395,7 +460,7 @@ public struct Engine: Sendable {
                       rows[i].filter({ $0.rect.maxX < p.rect.minX }).count >= 2, rows[i + 1].count >= 4 else { continue }
                 let opening = Array(rows[i + 1].prefix(3))
                 guard let at = opening.firstIndex(where: { matches(postcode, $0.text) }),
-                      opening[..<at].allSatisfy({ matches(placeWord, $0.text) && !months.contains(String($0.text.prefix(3)).lowercased()) }) else { continue }   // "March 2026" is a date
+                      opening[..<at].allSatisfy({ matches(placeWord, $0.text) && !isMonth($0.text) }) else { continue }   // "March 2026" is a date
                 // A bare number opening a line is far more often a year, a quantity or an amount in a table than a
                 // postcode. Four digits count only after a state ("ACT 2678"); five only after a place word, or
                 // when the sentence visibly carries on after them ("36767. The tenant").

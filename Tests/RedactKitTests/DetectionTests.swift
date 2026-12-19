@@ -549,4 +549,20 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertEqual(kinds(["Born", "02/14/1992"]), ["dateOfBirth"])
         XCTAssertEqual(kinds(["SSN", "503-28-2126"]), ["ssn"], "one digit misread")
     }
+
+    func testTheCityLineOfAnAddressAndTheStreetAboveIt() {
+        func line(_ t: String, _ x: CGFloat, _ y: CGFloat) -> [Word] {
+            var out: [Word] = [], at = x
+            for part in t.split(separator: " ").map(String.init) { let width = CGFloat(part.count) * 5; out.append(Word(text: part, rect: CGRect(x: at, y: y, width: width, height: 8))); at += width + 3 }
+            return out
+        }
+        var words: [Word] = line("07276 Andrew Village", 54, 551) + line("the address or description is entered in box 8.", 299, 551)
+        words += line("this mortgage interest", 498, 543)
+        words += line("Martinchester, DC 29575", 54, 515) + line("you did not report", 499, 515)
+        words += line("Paid to Harris and Sons, Sydney NSW 2000 on 12 March", 54, 400)
+        words += line("Order 12 shipped to warehouse IN 46201", 54, 300)                 // not a place before the state
+        words += line("See 1040 Instructions", 54, 222) + line("Invoice OR 97201", 54, 200)
+        let found = Engine.cityLines([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map(\.text)
+        XCTAssertEqual(Set(found), ["Martinchester, DC 29575", "07276 Andrew Village", "Sydney NSW 2000"])
+    }
 }
