@@ -396,3 +396,13 @@ footer{padding-bottom:max(32px,env(safe-area-inset-bottom,0px))}
  .studio .maker{font-size:13px;gap:4px}
  .maker img{width:21px;height:21px}
 }
+
+/* A quiet link to a longer page. */
+.more{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;color:var(--ice);font-size:16px;font-weight:550}
+.more:hover{color:white}
+
+/* Replay sits quietly in the corner of the animation, not beside the two actions. */
+.tank #replay{inset:auto 15% 5% auto;width:auto;height:auto;z-index:2;pointer-events:auto;display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:20px;color:#9db7c9;font:10px Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;opacity:.62;transition:opacity .3s,color .2s,background .2s}
+.tank #replay:hover,.tank #replay:focus-visible{opacity:1;color:var(--ice);background:#84e4ff12}
+.tank #replay svg{width:13px;height:13px;position:static}
+@media(max-width:760px){.tank #replay{inset:auto 9% 3% auto;min-height:44px}}

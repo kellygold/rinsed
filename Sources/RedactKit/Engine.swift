@@ -107,6 +107,7 @@ public struct Engine: Sendable {
         var pieces = Self.distinct(out)
         pieces += Self.linesBetween(pieces, in: content)
         pieces += Self.lineEnds(pieces, in: content)
+        pieces += Self.wraps(pieces, in: content)
         // Once the app knows who you are, a name it does not recognise belongs to someone else: a payee, an
         // employer, a preparer. Those are a separate kind so they can be left visible without exposing you.
         // A name that overlaps one of yours is at least partly yours, and is not relabelled.
@@ -175,6 +176,50 @@ public struct Engine: Sendable {
                 guard !(pieces + found).contains(where: { $0.rect.intersection(rect).area > 0.6 * rect.area }) else { continue }
                 let text = run.map(\.text).joined(separator: " ")
                 found.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+            }
+        }
+        return found
+    }
+
+    private static let postcode = try! NSRegularExpression(pattern: #"^\d{4,5}(-\d{4})?[.,;:)]?$"#)
+    private static let months: Set<String> = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    private static let state = try! NSRegularExpression(pattern: #"^[A-Z]{2,3},?$"#)
+    private static let placeWord = try! NSRegularExpression(pattern: #"^[A-Z][A-Za-z.'-]*,?$"#)
+    private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+
+    /// An address written inside a sentence that runs out of line: "…at 50/335 Cummings Cruiseway, Masonport" and
+    /// then "ACT 2678. The tenant…" on the next. When an address ends at the end of its line without a postcode,
+    /// and the next line opens with a postcode (after at most two words of town or state), that opening is part of it.
+    /// Sentences only.
+    static func wraps(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        var found: [Finding] = []
+        for p in pieces where p.kind == "address" {
+            guard let last = p.text.split(separator: " ").last, !matches(postcode, String(last)) else { continue }
+            for source in [TextSource.textLayer, .formFields, .ocr] {
+                let rows = content.rows(source)
+                guard let i = rows.firstIndex(where: { row in row.contains { p.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) } }), i + 1 < rows.count,
+                      let end = rows[i].last, end.rect.midX < p.rect.maxX,            // the address is the last thing on its line
+                      let first = rows[i + 1].first, first.rect.minX < p.rect.minX - 4,   // and the next line starts back at the margin
+                      abs(rows[i][0].rect.midY - first.rect.midY) < 2.2 * p.rect.height,
+                      // only in running text: words before the address on its line, and a full line after it.
+                      // On a form, the row under an address box starts with some other box's number.
+                      rows[i].filter({ $0.rect.maxX < p.rect.minX }).count >= 2, rows[i + 1].count >= 4 else { continue }
+                let opening = Array(rows[i + 1].prefix(3))
+                guard let at = opening.firstIndex(where: { matches(postcode, $0.text) }),
+                      opening[..<at].allSatisfy({ matches(placeWord, $0.text) && !months.contains(String($0.text.prefix(3)).lowercased()) }) else { continue }   // "March 2026" is a date
+                // A bare number opening a line is far more often a year, a quantity or an amount in a table than a
+                // postcode. Four digits count only after a state ("ACT 2678"); five only after a place word, or
+                // when the sentence visibly carries on after them ("36767. The tenant").
+                let code = opening[at].text.trimmingCharacters(in: .punctuationCharacters), digits = code.prefix { $0.isNumber }.count
+                let afterState = at > 0 && matches(state, opening[at - 1].text)
+                let sentenceGoesOn = opening[at].text.last.map { ".,;".contains($0) } == true
+                    || (rows[i + 1].count > at + 1 && rows[i + 1][at + 1].text.first?.isLetter == true)
+                guard digits == 4 ? afterState : (at > 0 || sentenceGoesOn) else { continue }
+                let run = Array(opening[...at])
+                let rect = run.reduce(CGRect.null) { $0.union($1.rect) }.insetBy(dx: -1, dy: -1)
+                guard !(pieces + found).contains(where: { $0.rect.intersection(rect).area > 0.6 * rect.area }) else { continue }
+                let text = run.map(\.text).joined(separator: " ")
+                found.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: rows[i + 1].map(\.text).joined(separator: " ")), page: content.index))
             }
         }
         return found
@@ -356,12 +401,24 @@ public struct Engine: Sendable {
             if !content.complete { checked = false }
             all += (try? e.detect(content, profile: compiled)) ?? []   // no model here, so this cannot fail
             for box in covered where box.page == i {
-                for w in content.words[.ocr] ?? [] where w.text.count >= 3 && box.boxes.contains(where: { $0.insetBy(dx: 1, dy: 1).contains(CGPoint(x: w.rect.midX, y: w.rect.midY)) }) {
+                for w in content.words[.ocr] ?? [] where Self.reads(w, under: box.boxes) {
                     all.append(Finding(page: i, rect: w.rect, kind: box.kind, detector: "check", text: w.text))
                 }
             }
         }
         return Check(checked: checked, visible: all)
+    }
+
+    /// Whether a word read from the saved file is text showing through a box. At least three of its characters must
+    /// lie under the box: text recognition often joins a box's edge to the word beside it ("or" after a covered
+    /// phone number comes back as "Zor", reaching a little under the box), and that is not something left readable.
+    static func reads(_ w: Word, under boxes: [CGRect]) -> Bool {
+        guard w.text.count >= 3, w.rect.width > 0 else { return false }
+        return boxes.contains { b in
+            guard b.minY <= w.rect.midY, w.rect.midY <= b.maxY else { return false }
+            let across = max(0, min(b.maxX, w.rect.maxX) - max(b.minX, w.rect.minX))
+            return across / w.rect.width * CGFloat(w.text.count) >= 2.5
+        }
     }
 }
 

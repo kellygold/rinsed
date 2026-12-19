@@ -46,12 +46,12 @@
 <button class="play" id="pause">Ⅱ &nbsp; Pause motion</button>
 </header>
 <div class="hero">
-<div class="tank"><img src="hero.webp" fetchpriority="low" width="1536" height="1024" alt="A redacted crystal page in water."><canvas aria-label="A glass page falls through rain into water. Black bars sweep across the lines as it bobs." role="img"></canvas><span class="gesture">Flick up for a wave · Hold to bend it</span></div>
+<div class="tank"><img src="hero.webp" fetchpriority="low" width="1536" height="1024" alt="A redacted crystal page in water."><canvas aria-label="A glass page falls through rain into water. Black bars sweep across the lines as it bobs." role="img"></canvas><span class="gesture">Flick up for a wave · Hold to bend it</span><button id="replay" aria-label="Replay the drop"><svg viewBox="0 0 18 18" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 9a6 6 0 1 1-1.8-4.3M15 2.6v2.6h-2.6"/></svg><span>Replay</span></button></div>
 <div class="copy">
 <div class="kicker"><i></i> PDF redaction &nbsp;/&nbsp; macOS</div>
 <h1>Rinse away<br>private data<span>.</span></h1>
 <p>Local AI finds names, addresses and account numbers in your PDFs. Tell it what to change. What you redact is permanently removed. It all runs on your Mac, so nothing leaves it.</p>
-<div class="controls"><a class="action play" href="https://github.com/kellygold/rinsed/releases/download/v0.7/Rinsed-0.7-arm64.dmg">Download for Mac</a><a class="action play" href="#sample">Try the chat <span aria-hidden="true">↓</span></a><button class="play" id="replay" aria-label="Replay the drop"><svg viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M4 2L16 9L4 16Z"/></svg><span>Replay the drop</span></button></div>
+<div class="controls"><a class="action play" href="https://github.com/kellygold/rinsed/releases/download/v0.8/Rinsed-0.8-arm64.dmg">Download for Mac</a><a class="action play" href="#sample">Try the chat <span aria-hidden="true">↓</span></a></div>
 </div>
 </div>
 </section>
@@ -113,6 +113,7 @@
   <div class="kicker">Security</div>
   <h2 id="security-title">Your files<br>stay here<span>.</span></h2>
   <p>OCR and both optional AI models run on your Mac. Rinsed can read, redact and check your PDFs offline.</p>
+  <p><a class="more" href="security/">Read the security design <span aria-hidden="true">→</span></a></p>
  </div>
  <div class="questions">
   <div class="topics" role="tablist" aria-label="Security topics" hidden>
@@ -167,6 +168,7 @@ pdf.<span class="func">endPage</span>()</code></pre>
   <h2 id="source-title">Read it on<br>GitHub<span>.</span></h2>
   <p>Rinsed’s source code is <a href="https://github.com/kellygold/rinsed">on GitHub</a>, open source under the GPLv3, so you can trace how the app reads a PDF, runs its models and writes a redacted copy.</p>
   <p>This code replaces the selected areas with black pixels before the app saves each page.</p>
+  <p><a class="more" href="https://github.com/kellygold/rinsed">View the source on GitHub <span aria-hidden="true">→</span></a></p>
  </div>
 </section>
 <footer id="footer">
@@ -176,6 +178,7 @@ pdf.<span class="func">endPage</span>()</code></pre>
  </div>
  <div class="foot-links">
   <a href="#sample">Try a sample</a>
+  <a href="security/">Security design</a>
   <a href="mailto:hello@burner.tools">Say hello</a>
   <a href="https://buymeacoffee.com/burnertools" class="coffee" rel="noreferrer"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM17 10h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2"/></svg>Buy me a coffee</a>
   <a href="#top">Back to top &nbsp; ↑</a>

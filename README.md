@@ -8,9 +8,9 @@ It finds names, addresses, phone numbers, account and ID numbers, shows you ever
 by hand or by typing a request ("don't redact the transactions"), and saves a new PDF in which the hidden areas are
 black pixels with nothing underneath.
 
-Status: 0.7, the first public version. Apple silicon, macOS 15 or later.
+Status: 0.8. Apple silicon, macOS 15 or later.
 
-**[Download Rinsed 0.7](https://github.com/kellygold/rinsed/releases/download/v0.7/Rinsed-0.7-arm64.dmg)** (signed and notarised disk image), or see [rinsed.app](https://rinsed.app).
+**[Download Rinsed 0.8](https://github.com/kellygold/rinsed/releases/download/v0.8/Rinsed-0.8-arm64.dmg)** (signed and notarised disk image), or see [rinsed.app](https://rinsed.app).
 
 ## What it does
 
@@ -39,6 +39,19 @@ No finder is perfect. Review the result before you share it.
   recorded in the source (`Sources/ModelFetch/ModelFetch.swift`).
 - Saved details are encrypted with a key that lives in the Mac's Secure Enclave and can only be used after Touch ID
   or the Mac password (`Sources/RedactKit/ProfileStore.swift`). Without that, the app runs without your details.
+
+## How the assistant is contained
+
+The prompt assistant is a language model, so the app treats it as untrusted:
+
+- It is given no tools. There is no tool-calling code in the app, and the app never launches another process.
+- It sees the text of the page with the found items marked, and your request. Nothing else.
+- Its reply is generated under a schema and can only be `{"action": "show" | "hide", "types": […], "sections": […],
+  "items": […]}`. A URL, a command or a file path cannot appear in it. The app reads the numbers and flips those
+  switches on items that were already found (`Sources/LocalLLM/LocalLLM.swift`, `Sources/RedactAssist/Assistant.swift`).
+- Its weights are a safetensors file (data, no code), from a pinned revision, checked against a SHA-256.
+
+The full design, with diagrams and the known limits, is at [rinsed.app/security](https://rinsed.app/security/).
 
 ## Build and run
 

@@ -30,8 +30,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Rinsed</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.7</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.8</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>SUFeedURL</key><string>https://rinsed.app/appcast.xml</string>
   <key>SUPublicEDKey</key><string>VQM/Q2XD3T///XLhMBFU2GTcLBbsQy602D/51uzsPh8=</string>
   <key>SUEnableAutomaticChecks</key><false/>

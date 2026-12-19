@@ -305,6 +305,25 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertEqual(more.map(\.text), ["AK 49048"])
     }
 
+    func testAnAddressThatWrapsInASentenceTakesThePostcodeOnTheNextLine() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 10)) }
+        func page(_ next: [Word]) -> PageContent {
+            PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: [w("premises", 72, 130, 44), w("at", 120, 130, 10), w("50/335", 134, 130, 34), w("Cummings", 172, 130, 50), w("Cruiseway,", 226, 130, 54), w("Masonport", 284, 130, 52)] + next])
+        }
+        let address = Finding(Part(rect: CGRect(x: 133, y: 129, width: 204, height: 12), kind: "address", text: "50/335 Cummings Cruiseway, Masonport", covers: "50/335 Cummings Cruiseway, Masonport", detector: "m"), page: 0)
+        XCTAssertEqual(Engine.wraps([address], in: page([w("ACT", 72, 116, 22), w("2678.", 98, 116, 28), w("The", 130, 116, 18), w("tenant", 152, 116, 32)])).map(\.text), ["ACT 2678."])
+        XCTAssertEqual(Engine.wraps([address], in: page([w("for", 72, 116, 14), w("12", 90, 116, 12), w("months", 106, 116, 36), w("from", 146, 116, 22)])).map(\.text), [], "an ordinary next line is left alone")
+        XCTAssertEqual(Engine.wraps([address], in: page([w("Rent", 72, 116, 22), w("is", 98, 116, 8), w("due", 110, 116, 18), w("2026", 132, 116, 24)])).map(\.text), [], "a number further into the line is not a postcode")
+        XCTAssertEqual(Engine.wraps([address], in: page([w("March", 72, 116, 30), w("2026", 106, 116, 24), w("until", 134, 116, 24)])).map(\.text), [], "a month and year is a date")
+        XCTAssertEqual(Engine.wraps([address], in: page([w("2026", 72, 116, 24), w("13,400", 100, 116, 36), w("01/15/2026", 140, 116, 60), w("Sold", 204, 116, 24)])).map(\.text), [], "a year opening a table row is not a postcode")
+        XCTAssertEqual(Engine.wraps([address], in: page([w("45250", 72, 116, 30), w("40.3", 106, 116, 24), w("87964525", 134, 116, 50), w("2025", 188, 116, 24)])).map(\.text), [], "nor is a quantity followed by more numbers")
+        XCTAssertEqual(Engine.wraps([address], in: page([w("36767.", 72, 116, 34), w("The", 110, 116, 18), w("tenant", 132, 116, 32), w("agrees", 168, 116, 34)])).map(\.text), ["36767."])
+        let box = Finding(Part(rect: CGRect(x: 71, y: 129, width: 120, height: 12), kind: "address", text: "706 Santana Pines", covers: "706 Santana Pines", detector: "m"), page: 0)
+        let form = PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: [w("706", 72, 130, 18), w("Santana", 94, 130, 40), w("Pines", 138, 130, 28),
+                                                                                                    w("52000", 40, 116, 30), w("Wages,", 80, 116, 36), w("tips,", 120, 116, 24), w("other", 148, 116, 28)]])
+        XCTAssertEqual(Engine.wraps([box], in: form).map(\.text), [], "a number in the form box below an address is not its postcode")
+    }
+
     func testASavedAddressIsFoundWithItsUnitWrittenSeparately() {
         let us = CompiledProfile(profile([(.address, "706 Santana Pines Apt 13A, Kiddshire, TX 87377")]))
         XCTAssertFalse(PresetDetector().detect(row: row([("706", 10, 18), ("Santana", 32, 40), ("Pines", 76, 28)]), profile: us).isEmpty)
@@ -364,5 +383,16 @@ final class ReviewRoundTwoTests: XCTestCase {
         let again = Finding(Part(rect: CGRect(x: 100, y: 100, width: 71, height: 12), kind: "name", text: "Jordan Reyes", covers: "Jordan Reyes", detector: "m"), page: 0)
         let after = [old].rescanned(with: [again], visibleKinds: [])
         XCTAssertFalse(after[0].enabled); XCTAssertEqual(after[0].id, old.id)
+    }
+
+    func testAWordBesideABoxIsNotReadAsUnderIt() {
+        let box = CGRect(x: 209, y: 282, width: 56, height: 15)
+        func word(_ t: String, _ x: CGFloat, _ width: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: 282, width: width, height: 15)) }
+        XCTAssertFalse(Engine.reads(word("Zor", 255, 18), under: [box]), "the box's edge joined to the next word")
+        XCTAssertTrue(Engine.reads(word("339", 228, 16), under: [box]), "a short word wholly under the box")
+        XCTAssertTrue(Engine.reads(word("800-339-9249", 211, 51), under: [box]))
+        XCTAssertTrue(Engine.reads(word("800-339-9249 or", 211, 63), under: [box]), "a covered number joined to the word after it")
+        XCTAssertFalse(Engine.reads(word("write", 274, 19), under: [box]))
+        XCTAssertFalse(Engine.reads(word("339", 228, 16), under: [box.offsetBy(dx: 0, dy: 40)]), "a box on another line")
     }
 }

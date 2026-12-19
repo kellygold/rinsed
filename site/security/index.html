@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self'; script-src 'none'; img-src 'self' data:">
+<title>Security design — Rinsed: PDF Redactor</title>
+<meta name="description" content="How Rinsed keeps your documents on your Mac: what can leave it, what each on-device model sees, how the assistant is contained, how saved details are stored and how a redaction is made permanent.">
+<meta name="author" content="Burner Tools">
+<meta name="robots" content="index, follow">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://rinsed.app/security/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Rinsed">
+<meta property="og:url" content="https://rinsed.app/security/">
+<meta property="og:title" content="How Rinsed keeps your documents on your Mac">
+<meta property="og:description" content="What can leave your Mac, what each on-device model sees, how the assistant is contained, and what Rinsed does not protect against.">
+<meta property="og:image" content="https://rinsed.app/share/rinsed-og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/x-icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/svg+xml" href="../icons/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/pip-180.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="paper.css">
+</head>
+<body class="paper" id="top-of-page">
+<main>
+<div class="lead">
+<header><a href="../" aria-label="Rinsed home" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+<nav aria-label="Rinsed"><a href="../#how">How it works</a><a href="../#security">Questions</a><a href="https://github.com/kellygold/rinsed">Source</a></nav></header>
+<div class="title">
+ <div class="kicker"><i></i>Security design &nbsp;/&nbsp; Version 0.8</div>
+ <h1>How Rinsed keeps your documents on your Mac<span>.</span></h1>
+ <p>Rinsed reads a PDF, finds personal details, and saves a copy with them removed. This page says exactly what each part of the app can see and do, what can cross the edge of your Mac, and what Rinsed does not protect against. Every claim points at the source code that makes it true.</p>
+</div>
+<ol class="contents" aria-label="On this page">
+ <li><a href="#network">What can leave your Mac</a></li>
+ <li><a href="#sees">What each part sees</a></li>
+ <li><a href="#assistant">How the assistant is contained</a></li>
+ <li><a href="#models">How model files are verified</a></li>
+ <li><a href="#details">How saved details are stored</a></li>
+ <li><a href="#export">How a redaction is made permanent</a></li>
+ <li><a href="#limits">What Rinsed does not protect against</a></li>
+ <li><a href="#verify">Check it yourself</a></li>
+</ol>
+</div>
+
+<section id="network" aria-labelledby="network-title">
+ <div class="kicker">01 &nbsp; Network</div>
+ <h2 id="network-title">What can leave your Mac</h2>
+ <p class="summary">Nothing from a document. Not the file, not the text read from it, not what was found, not what you type.</p>
+ <figure>
+  <svg viewBox="0 0 960 430" role="img" aria-labelledby="net-t net-d">
+   <title id="net-t">What crosses the edge of your Mac</title>
+   <desc id="net-d">Inside the Mac: your PDF, the text read from it, found items, typed requests, saved details and the redacted copy. Three requests cross the edge, each started by you and each inbound: the detection model and the assistant model from huggingface.co, and the update list from rinsed.app. No arrow leaves the Mac carrying document data.</desc>
+   <rect class="mac" x="20" y="20" width="560" height="390" rx="22"/>
+   <text class="cap" x="48" y="58">YOUR MAC</text>
+   <g class="chip"><rect x="48" y="84" width="232" height="46" rx="10"/><text x="66" y="113">Your PDF</text></g>
+   <g class="chip"><rect x="300" y="84" width="252" height="46" rx="10"/><text x="318" y="113">Text read from each page</text></g>
+   <g class="chip"><rect x="48" y="146" width="232" height="46" rx="10"/><text x="66" y="175">Found items</text></g>
+   <g class="chip"><rect x="300" y="146" width="252" height="46" rx="10"/><text x="318" y="175">What you type</text></g>
+   <g class="chip"><rect x="48" y="208" width="232" height="46" rx="10"/><text x="66" y="237">Saved details</text></g>
+   <g class="chip"><rect x="300" y="208" width="252" height="46" rx="10"/><text x="318" y="237">The redacted copy</text></g>
+   <text class="note" x="48" y="296">None of these has a path out of the app.</text>
+   <text class="note" x="48" y="320">No account, no analytics, no crash reports.</text>
+   <line class="edge" x1="580" y1="20" x2="580" y2="410"/>
+   <g class="in"><path d="M912 120H600"/><path d="M612 112l-12 8 12 8"/><text x="640" y="104">Detection model, 613 MB</text><text class="from" x="640" y="144">from huggingface.co, when you press Download</text></g>
+   <g class="in"><path d="M912 222H600"/><path d="M612 214l-12 8 12 8"/><text x="640" y="206">Assistant model, 2.3 GB</text><text class="from" x="640" y="246">from huggingface.co, when you press Download</text></g>
+   <g class="in"><path d="M912 324H600"/><path d="M612 316l-12 8 12 8"/><text x="640" y="308">Update list, one small file</text><text class="from" x="640" y="348">from rinsed.app, when you press Check now</text></g>
+  </svg>
+  <figcaption>The only three requests the app makes. All are downloads, and each one starts when you ask for it.</figcaption>
+ </figure>
+ <div class="cols">
+  <div><h3>Model downloads</h3><p>A fixed list of files from one pinned revision on Hugging Face. The request carries no information about you or your documents. You can skip it and point the app at a folder you already have.</p></div>
+  <div><h3>Update checks</h3><p>Off unless you turn them on. A check fetches <code>rinsed.app/appcast.xml</code> and sends no system profile. If you choose to install, the new version is downloaded from GitHub and its signature is verified before it replaces the app.</p></div>
+  <div><h3>Everything else</h3><p>In the app's own code, one file can make a request: the model downloader. The update checker is the open-source Sparkle library. Reading, finding, the assistant, export and the check have no network code.</p></div>
+ </div>
+ <p class="src">Source: <code>Sources/ModelFetch/ModelFetch.swift</code>, <code>Sources/RedactApp/Updates.swift</code></p>
+</section>
+
+<section id="sees" aria-labelledby="sees-title">
+ <div class="kicker">02 &nbsp; Data flow</div>
+ <h2 id="sees-title">What each part sees</h2>
+ <p class="summary">A page passes through five steps. All of them run on your Mac, and two of them use a model.</p>
+ <figure>
+  <svg viewBox="0 0 960 250" role="img" aria-labelledby="flow-t flow-d">
+   <title id="flow-t">The path of a document through Rinsed</title>
+   <desc id="flow-d">Read: text layer, form fields and on-device text recognition. Find: saved details, number patterns and the detection model. Review: you, with the optional assistant. Export: every page redrawn as an image. Check: the saved file is read back.</desc>
+   <g class="step"><rect x="10" y="40" width="168" height="170" rx="16"/><text class="n" x="30" y="74">01</text><text class="h" x="30" y="106">Read</text><text x="30" y="136">Text layer</text><text x="30" y="158">Form fields</text><text x="30" y="180">Apple Vision OCR</text></g>
+   <g class="step model"><rect x="203" y="40" width="168" height="170" rx="16"/><text class="n" x="223" y="74">02</text><text class="h" x="223" y="106">Find</text><text x="223" y="136">Saved details</text><text x="223" y="158">Number patterns</text><text x="223" y="180">Detection model</text></g>
+   <g class="step model"><rect x="396" y="40" width="168" height="170" rx="16"/><text class="n" x="416" y="74">03</text><text class="h" x="416" y="106">Review</text><text x="416" y="136">You: click, drag</text><text x="416" y="158">Assistant: typed</text><text x="416" y="180">requests (optional)</text></g>
+   <g class="step"><rect x="589" y="40" width="168" height="170" rx="16"/><text class="n" x="609" y="74">04</text><text class="h" x="609" y="106">Export</text><text x="609" y="136">Each page redrawn</text><text x="609" y="158">as an image, hidden</text><text x="609" y="180">areas painted black</text></g>
+   <g class="step"><rect x="782" y="40" width="168" height="170" rx="16"/><text class="n" x="802" y="74">05</text><text class="h" x="802" y="106">Check</text><text x="802" y="136">Saved file is read</text><text x="802" y="158">back with OCR and</text><text x="802" y="180">searched again</text></g>
+   <g class="join"><path d="M180 125h21M373 125h21M566 125h21M759 125h21"/></g>
+  </svg>
+  <figcaption>Steps outlined in blue use an on-device model. The rest is ordinary code and Apple's built-in text recognition.</figcaption>
+ </figure>
+ <div class="table" role="table" aria-label="What each part of Rinsed is given and can produce">
+  <div role="row" class="head"><span role="columnheader">Part</span><span role="columnheader">What it is given</span><span role="columnheader">What it can produce</span></div>
+  <div role="row"><span role="cell"><strong>Number patterns</strong><em>Code, no model</em></span><span role="cell">The words on each line</span><span role="cell">Boxes around phone, SSN, card and similar numbers</span></div>
+  <div role="row"><span role="cell"><strong>Saved details</strong><em>Code, no model</em></span><span role="cell">The words on each line, and your details once you have unlocked them</span><span role="cell">Boxes around exact matches</span></div>
+  <div role="row"><span role="cell"><strong>Detection model</strong><em>GLiNER2 PII, 613 MB</em></span><span role="cell">The page text, about 1,000 characters at a time</span><span role="cell">Spans of that text, each with a label such as "name" or "address"</span></div>
+  <div role="row"><span role="cell"><strong>Assistant</strong><em>Qwen3 4B, optional</em></span><span role="cell">The page text with every found item marked in place, and your typed request</span><span role="cell">"Show" or "hide", and which found items it applies to</span></div>
+  <div role="row"><span role="cell"><strong>Export check</strong><em>Apple Vision OCR</em></span><span role="cell">The saved, redacted file</span><span role="cell">A report of anything still readable under a box</span></div>
+ </div>
+ <p class="aside">Worth saying plainly: the assistant does read the text of the page, including the values that are hidden. It has to, to tell a name in a table of transactions from the account holder's name at the top. That text stays in the app's memory. It is not written to disk or logged, and the model is unloaded after five idle minutes.</p>
+ <p class="src">Source: <code>Sources/RedactKit/Detectors.swift</code>, <code>Sources/RedactModels/Gliner2Detector.swift</code>, <code>Sources/RedactAssist/Outline.swift</code></p>
+</section>
+
+<section id="assistant" aria-labelledby="assistant-title">
+ <div class="kicker">03 &nbsp; Containment</div>
+ <h2 id="assistant-title">How the assistant is contained</h2>
+ <p class="summary">The assistant is a language model, so Rinsed treats it as untrusted. It is given no tools, and its reply can only be a short list of switches to flip.</p>
+ <figure>
+  <svg viewBox="0 0 960 330" role="img" aria-labelledby="gate-t gate-d">
+   <title id="gate-t">The assistant's only output is a fixed form</title>
+   <desc id="gate-d">Page text and your request go into the model. The model has no network, no files, no commands and no tools. Its reply passes through a gate that only admits one form: an action of show or hide, and lists of kinds, sections and item numbers. The app then flips those switches on items that were already found.</desc>
+   <g class="chip"><rect x="10" y="74" width="200" height="54" rx="10"/><text x="28" y="107">Page text, items marked</text></g>
+   <g class="chip"><rect x="10" y="150" width="200" height="54" rx="10"/><text x="28" y="183">"keep the transactions"</text></g>
+   <path class="wire" d="M210 101h46v38M210 177h46v-38M256 139h34"/>
+   <rect class="cell" x="290" y="40" width="250" height="198" rx="20"/>
+   <text class="h" x="314" y="80">Assistant model</text>
+   <text class="no" x="314" y="116">✕ &nbsp;No network</text>
+   <text class="no" x="314" y="144">✕ &nbsp;No file access</text>
+   <text class="no" x="314" y="172">✕ &nbsp;No commands</text>
+   <text class="no" x="314" y="200">✕ &nbsp;No tools of any kind</text>
+   <path class="wire" d="M540 139h54"/>
+   <rect class="gate" x="594" y="62" width="14" height="154" rx="4"/>
+   <text class="cap" x="548" y="246">FIXED FORM</text>
+   <path class="wire" d="M608 139h40"/>
+   <g class="code"><rect x="648" y="74" width="302" height="130" rx="12"/>
+    <text x="668" y="106">{ "action": "show" | "hide",</text>
+    <text x="668" y="130">  "types": [ … ],</text>
+    <text x="668" y="154">  "sections": [ 2 ],</text>
+    <text x="668" y="178">  "items": [ 14, 15, 16 ] }</text></g>
+   <text class="note" x="648" y="238">The app reads the numbers and flips</text>
+   <text class="note" x="648" y="260">those switches. Nothing is executed.</text>
+   <text class="note" x="10" y="296">A web address, a command or a file path cannot appear in the reply: the form has no place for one.</text>
+  </svg>
+  <figcaption>The reply is generated under a schema, one character at a time. Anything outside the form cannot be produced.</figcaption>
+ </figure>
+ <div class="cols">
+  <div><h3>It cannot add or reveal</h3><p>The reply refers to items by number. It can only switch items that the finders already found, and you see every change on the page, with Undo, before you export.</p></div>
+  <div><h3>It cannot act</h3><p>There is no tool-calling code in the app, and the app never launches another process. Reports of models misusing a shell or network access describe setups that gave the model those tools. Rinsed gives it none.</p></div>
+  <div><h3>It does not have to be trusted</h3><p>This does not rest on the model behaving well, or on who trained it. A wrong answer shows or hides the wrong items, which is why review comes before export.</p></div>
+ </div>
+ <p class="src">Source: <code>Sources/LocalLLM/LocalLLM.swift</code>, <code>Sources/RedactAssist/Assistant.swift</code></p>
+</section>
+
+<section id="models" aria-labelledby="models-title">
+ <div class="kicker">04 &nbsp; Supply chain</div>
+ <h2 id="models-title">How model files are verified</h2>
+ <p class="summary">A model is data, not a program. Rinsed downloads a fixed list of files and refuses any that do not match a checksum written in the source.</p>
+ <div class="cols">
+  <div><h3>Pinned</h3><p>Each model comes from one exact revision. A later change to the page it came from, by anyone, does not change what Rinsed downloads.</p></div>
+  <div><h3>Checked</h3><p>Every file is compared with a SHA-256 checksum before use. A file that differs is deleted and the install stops. A folder you supply yourself is used as it is, so only supply one you trust.</p></div>
+  <div><h3>Data only</h3><p>The assistant's weights are in the safetensors format, which cannot carry code. The detection model is an ONNX graph run by ONNX Runtime. There are no Python or pickle files, and no Python in the app.</p></div>
+ </div>
+ <div class="table two" role="table" aria-label="The two models">
+  <div role="row" class="head"><span role="columnheader">Model</span><span role="columnheader">Origin and licence</span><span role="columnheader">Runs on</span></div>
+  <div role="row"><span role="cell"><strong>GLiNER2 PII</strong><em>Detection</em></span><span role="cell">Fastino's model, converted to ONNX by this project. Apache 2.0.</span><span role="cell">ONNX Runtime 1.24 (Microsoft, MIT)</span></div>
+  <div role="row"><span role="cell"><strong>Qwen3 4B Instruct</strong><em>Assistant, optional</em></span><span role="cell">Alibaba's July 2025 release, 4-bit MLX build. Apache 2.0.</span><span role="cell">MLX (Apple, MIT)</span></div>
+ </div>
+ <p class="src">Source: <code>Sources/ModelFetch/ModelFetch.swift</code>, <code>THIRD-PARTY.md</code></p>
+</section>
+
+<section id="details" aria-labelledby="details-title">
+ <div class="kicker">05 &nbsp; Storage</div>
+ <h2 id="details-title">How saved details are stored</h2>
+ <p class="summary">Saving your own name, address and account numbers is optional. If you do, they are encrypted with a key that never leaves the Mac's Secure Enclave.</p>
+ <figure>
+  <svg viewBox="0 0 960 210" role="img" aria-labelledby="key-t key-d">
+   <title id="key-t">Unlocking saved details</title>
+   <desc id="key-d">Touch ID or your Mac password releases a key held in the Secure Enclave. That key opens an encrypted box stored in the login Keychain, and the details are held in memory only while the app is using them.</desc>
+   <g class="chip big"><rect x="10" y="50" width="200" height="100" rx="16"/><text class="h" x="32" y="92">Touch ID</text><text x="32" y="120">or Mac password</text></g>
+   <path class="wire" d="M210 100h48"/><path class="tip" d="M250 92l12 8-12 8"/>
+   <g class="chip big key"><rect x="262" y="50" width="200" height="100" rx="16"/><text class="h" x="284" y="92">Secure Enclave</text><text x="284" y="120">The key stays inside</text></g>
+   <path class="wire" d="M462 100h48"/><path class="tip" d="M502 92l12 8-12 8"/>
+   <g class="chip big"><rect x="514" y="50" width="200" height="100" rx="16"/><text class="h" x="536" y="92">Keychain</text><text x="536" y="120">Encrypted box</text></g>
+   <path class="wire" d="M714 100h48"/><path class="tip" d="M754 92l12 8-12 8"/>
+   <g class="chip big"><rect x="766" y="50" width="184" height="100" rx="16"/><text class="h" x="788" y="92">In memory</text><text x="788" y="120">While in use</text></g>
+   <text class="note" x="10" y="190">Without Touch ID or the password, the app runs without your details. It cannot read them another way.</text>
+  </svg>
+ </figure>
+ <div class="cols">
+  <div><h3>Encrypted at rest</h3><p>AES-GCM, with a key derived from a P-256 key generated in the Secure Enclave. Using that key requires your presence every time.</p></div>
+  <div><h3>This Mac only</h3><p>The Keychain entry is marked never to sync to iCloud and to be unreadable on any other device, including from a backup.</p></div>
+  <div><h3>Locked in the app too</h3><p>Viewing or editing the list asks for Touch ID again. In the list of found items, values are shown masked.</p></div>
+ </div>
+ <p class="src">Source: <code>Sources/RedactKit/ProfileStore.swift</code></p>
+</section>
+
+<section id="export" aria-labelledby="export-title">
+ <div class="kicker">06 &nbsp; Redaction</div>
+ <h2 id="export-title">How a redaction is made permanent</h2>
+ <p class="summary">Rinsed does not draw a black box over the text. It builds a new file in which the text is no longer there.</p>
+ <figure>
+  <svg viewBox="0 0 960 300" role="img" aria-labelledby="exp-t exp-d">
+   <title id="exp-t">What the original holds and what the redacted copy holds</title>
+   <desc id="exp-d">The original PDF has a picture of the page, a text layer, fonts, form data and metadata. The redacted copy has one thing per page: a picture, with the hidden areas painted black.</desc>
+   <text class="cap" x="10" y="34">ORIGINAL PDF</text>
+   <g class="layer"><rect x="10" y="56" width="330" height="38" rx="8"/><text x="28" y="81">How the page looks</text></g>
+   <g class="layer gone"><rect x="10" y="102" width="330" height="38" rx="8"/><text x="28" y="127">Selectable text</text></g>
+   <g class="layer gone"><rect x="10" y="148" width="330" height="38" rx="8"/><text x="28" y="173">Fonts</text></g>
+   <g class="layer gone"><rect x="10" y="194" width="330" height="38" rx="8"/><text x="28" y="219">Form fields and their values</text></g>
+   <g class="layer gone"><rect x="10" y="240" width="330" height="38" rx="8"/><text x="28" y="265">Metadata, comments, attachments</text></g>
+   <path class="wire" d="M340 75h214"/><path class="tip" d="M546 67l12 8-12 8"/>
+   <text class="note" x="372" y="62">drawn to pixels,</text><text class="note" x="372" y="100">hidden areas filled black</text>
+   <text class="cap" x="560" y="34">REDACTED COPY</text>
+   <g class="page"><rect x="560" y="56" width="180" height="222" rx="10"/>
+    <path d="M582 88h112M582 110h136M582 154h124M582 198h136M582 242h92"/>
+    <rect class="bar" x="582" y="124" width="96" height="14" rx="2"/><rect class="bar" x="582" y="168" width="130" height="14" rx="2"/><rect class="bar" x="582" y="212" width="70" height="14" rx="2"/></g>
+   <text class="note" x="766" y="150">One image per page.</text>
+   <text class="note" x="766" y="174">Nothing underneath</text>
+   <text class="note" x="766" y="198">the black areas.</text>
+  </svg>
+  <figcaption>Only the picture is carried across, after the hidden areas have been filled in. Your original file is not changed.</figcaption>
+ </figure>
+ <div class="cols">
+  <div><h3>Why images</h3><p>Most leaked "redactions" are a black shape placed on top of text that is still in the file. An image has nothing to select, copy or uncover. The cost is that the copy is no longer searchable.</p></div>
+  <div><h3>Read back</h3><p>After saving, Rinsed opens the new file and reads it with on-device text recognition. It reports any word still readable under a box, and any saved detail or number pattern still visible anywhere.</p></div>
+  <div><h3>Fails closed</h3><p>If any page cannot be drawn, the export stops instead of skipping it. If the saved file cannot be read back, the app says it was not checked.</p></div>
+ </div>
+ <p class="src">Source: <code>Engine.export</code> and <code>Engine.verify</code> in <code>Sources/RedactKit/Engine.swift</code></p>
+</section>
+
+<section id="limits" aria-labelledby="limits-title">
+ <div class="kicker">07 &nbsp; Limits</div>
+ <h2 id="limits-title">What Rinsed does not protect against</h2>
+ <p class="summary">These are the gaps we know about. Read the result before you share it.</p>
+ <ul class="limits">
+  <li><h3>It can miss things</h3><p>No finder is perfect. On our synthetic test documents the app hid 98 to 100% of an owner's saved details, and about 85 to 94% of the same details when none were saved and the model had to find them. Faint or skewed scans are read less well.</p></li>
+  <li><h3>Organisation names stay</h3><p>A bank's, employer's or clinic's name is not hidden unless you hide it by hand. Their addresses, phone numbers and account numbers are looked for.</p></li>
+  <li><h3>The check cannot know what nobody found</h3><p>The read-back looks under the boxes and for your saved details and number patterns. A detail that no finder recognised is not something it can flag.</p></li>
+  <li><h3>The direct download is not sandboxed</h3><p>macOS is not enforcing "no network" on this build: the guarantee is that the code has no path to send a document. A sandboxed build with no network permission at all is planned for the Mac App Store.</p></li>
+  <li><h3>Third-party code is not line-audited</h3><p>ONNX Runtime, MLX, the tokenizer libraries and Sparkle are open source and widely used, and we have checked how our code calls them. We have not read every line of them.</p></li>
+  <li><h3>Your Mac itself</h3><p>Rinsed cannot protect a document from other software on a compromised Mac, from screen recording, or from someone with your password. The original PDF is still on your disk, unredacted.</p></li>
+  <li><h3>English and US-style documents</h3><p>That is what Rinsed was built and tested on. Australian and UK formats are in the test set. Other languages are not.</p></li>
+ </ul>
+</section>
+
+<section id="verify" aria-labelledby="verify-title">
+ <div class="kicker">08 &nbsp; Verification</div>
+ <h2 id="verify-title">Check it yourself</h2>
+ <p class="summary">Rinsed is open source under the GPLv3, so none of this has to be taken on trust.</p>
+ <ol class="checks">
+  <li><h3>Turn the network off</h3><p>Once the models are installed, switch off Wi-Fi and use the app. Reading, finding, typed requests, export and the check all work with no connection.</p></li>
+  <li><h3>Watch the connections</h3><p>Run a firewall that reports outgoing connections, such as Little Snitch or LuLu. You should see requests only to <code>huggingface.co</code> during a model download, and to <code>rinsed.app</code> and <code>github.com</code> for an update you asked for.</p></li>
+  <li><h3>Inspect a redacted copy</h3><p>Open an exported file and try to select text, or run <code>pdftotext</code> on it. There is nothing to extract.</p></li>
+  <li><h3>Read the code</h3><p>Each section above names the files that implement it. Search the source for <code>URLSession</code>: it appears in one file, the model downloader.</p></li>
+  <li><h3>Build it</h3><p>The repository builds the same app with <code>./make_app.sh</code>. The checksums the app holds each download to are in <code>ModelFetch.swift</code>, next to the pinned revisions.</p></li>
+ </ol>
+ <p class="end"><a class="action" href="https://github.com/kellygold/rinsed">Read the source on GitHub</a><a href="mailto:hello@burner.tools">Report a security problem: hello@burner.tools</a></p>
+</section>
+
+<footer id="footer">
+ <div class="studio">
+  <a href="../" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+  <a href="https://burner.tools/" class="maker" rel="noreferrer">Made by <img src="../icons/burner-tools.png" width="24" height="24" loading="lazy" alt=""> <strong>Burner Tools</strong></a>
+ </div>
+ <div class="foot-links">
+  <a href="../">Home</a>
+  <a href="https://github.com/kellygold/rinsed">Source</a>
+  <a href="#top-of-page">Back to top &nbsp; ↑</a>
+ </div>
+</footer>
+</main>
+</body></html>

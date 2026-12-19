@@ -40,8 +40,22 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
     public var threshold: Float
     public var chunkCharacters = 1000
 
-    private let env: ORTEnv
-    private let session: ORTSession
+    private let modelPath: String
+    // The loaded model is several hundred megabytes. It is held only while in use: `unload()` gives it back and
+    // the next page read loads it again (about a second).
+    private let lock = NSLock()
+    private var loaded: (env: ORTEnv, session: ORTSession)?
+    private func session() throws -> ORTSession {
+        lock.lock(); defer { lock.unlock() }
+        if let loaded { return loaded.session }
+        let env = try ORTEnv(loggingLevel: .warning)
+        let session = try ORTSession(env: env, modelPath: modelPath, sessionOptions: try ORTSessionOptions())
+        loaded = (env, session)
+        return session
+    }
+    /// Frees the loaded model. Safe at any time: a page being read keeps its own hold until it finishes.
+    public func unload() { lock.lock(); loaded = nil; lock.unlock() }
+    public var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return loaded != nil }
     private let tokenizer: UnigramTokenizer
     private static let maxWidth = 8
     private static let numericKinds: Set<String> = ["ssn", "account", "card", "phone", "dateOfBirth"]
@@ -60,11 +74,11 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         let preferred = folder.appendingPathComponent("gliner2_pii_fp16w.onnx")
         let model = fm.fileExists(atPath: preferred.path) ? preferred
             : try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == "onnx" } ?? preferred
-        env = try ORTEnv(loggingLevel: .warning)
-        session = try ORTSession(env: env, modelPath: model.path, sessionOptions: try ORTSessionOptions())
+        modelPath = model.path
         tokenizer = try UnigramTokenizer(file: folder.appendingPathComponent("tokenizer.json"))
         self.labels = labels
         self.threshold = threshold
+        _ = try session()   // load now, so a broken model file is reported at set-up and not on the first page
     }
 
     public struct Span: Sendable { public var start: Int; public var end: Int; public var label: Int; public var score: Float }
@@ -121,7 +135,7 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         // needed (well over a gigabyte after one dense page) for as long as the app is open.
         let options = try ORTRunOptions()
         try options.addConfigEntry(withKey: "memory.enable_memory_arena_shrinkage", value: "cpu:0")
-        let out = try session.run(withInputs: [
+        let out = try session().run(withInputs: [
             "input_ids": tensor(ids, [1, ids.count]),
             "attention_mask": tensor([Int64](repeating: 1, count: ids.count), [1, ids.count]),
             "word_positions": tensor(wordPos, [1, wordPos.count]),

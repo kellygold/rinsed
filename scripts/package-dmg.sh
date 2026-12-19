@@ -58,10 +58,12 @@ xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 syspolicy_check distribution "$app"
 rm "$payload"
-ln -s /Applications "$stage/volume/Applications"
 dmg="$PWD/build/dist/Rinsed-${version}-arm64.dmg"
 candidate="$PWD/build/dist/Rinsed-${version}-arm64.unnotarized.dmg"
-hdiutil create -quiet -ov -volname 'Rinsed PDF Redactor' -srcfolder "$stage/volume" -fs HFS+ -format UDZO "$candidate"
+# The window a person sees on opening the image: the app, an arrow, the Applications folder (scripts/dmg).
+# dmgbuild writes that layout into the image directly, without opening Finder.
+rm -f "$candidate"
+uv run --quiet --no-project --with dmgbuild dmgbuild -s scripts/dmg/settings.py -D settings="$PWD/scripts/dmg/settings.py" -D app="$app" 'Rinsed PDF Redactor' "$candidate"
 codesign --force --sign "$RINSED_SIGN_IDENTITY" --timestamp "$candidate"
 hdiutil verify "$candidate"
 # Keep an unaccepted candidate under a distinct name, never the release filename.

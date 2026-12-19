@@ -110,6 +110,7 @@ final class AppState: ObservableObject {
     var assistant: Assistant?
     var conversation: (doc: Doc.ID?, ids: [Finding.ID], turns: [Assistant.Turn]) = (nil, [], [])
     var unloadTask: Task<Void, Never>?
+    var modelUnloadTask: Task<Void, Never>?
     var installedAssistantURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Rinsed/models/assistant")
     }
@@ -255,6 +256,7 @@ final class AppState: ObservableObject {
     @Published var progress: String?
     func refreshProgress() {
         let reading = docs.filter { if case .reading = $0.status { return true } else { return false } }
+        scheduleModelUnload(idle: reading.isEmpty)
         guard !reading.isEmpty else { progress = nil; return }
         let pages = docs.reduce(0) { $0 + $1.pageCount }
         let readingIDs = Set(reading.map(\.id))

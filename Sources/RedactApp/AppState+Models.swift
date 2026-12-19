@@ -37,6 +37,22 @@ extension AppState {
         }
     }
 
+    /// The detection model's memory is given back after five minutes with nothing being read. Reading a page
+    /// loads it again.
+    func scheduleModelUnload(idle: Bool) {
+        modelUnloadTask?.cancel(); modelUnloadTask = nil
+        guard idle else { return }
+        let detectors = engine.pageDetectors.compactMap { $0 as? Gliner2Detector }
+        guard detectors.contains(where: \.isLoaded) else { return }
+        modelUnloadTask = Task {
+            try? await Task.sleep(for: .seconds(Self.modelIdleSeconds))
+            guard !Task.isCancelled else { return }
+            detectors.forEach { $0.unload() }
+            malloc_zone_pressure_relief(nil, 0)
+        }
+    }
+    static let modelIdleSeconds: Double = ProcessInfo.processInfo.environment["RINSED_MODEL_IDLE"].flatMap(Double.init) ?? 300
+
     /// The assistant's 2–3 GB of memory is given back after five idle minutes; the next request reloads it in under a second.
     func scheduleAssistantUnload() {
         unloadTask?.cancel()

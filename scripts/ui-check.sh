@@ -13,7 +13,8 @@ OUT=$(mktemp -d); NAME=$(basename "$PDF")
 PID=""
 # the temporary folder holds a redacted copy and, near the end, a plain copy of the input: never leave it behind
 trap '[ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf "$OUT"' EXIT
-open -g -n build/Rinsed.app --args -doc "$PDF" -profile "$DETAILS" -exportTo "$OUT"
+# The settings are given for this run only, so the check neither depends on nor changes how the app was last left.
+open -g -n build/Rinsed.app --args -doc "$PDF" -profile "$DETAILS" -exportTo "$OUT" -level 2 -visibleKinds "()" -welcomed YES
 sleep 4
 PID=$(pgrep -n -f "Rinsed.app/Contents/MacOS/Rinsed"); AX=".build-ui/ax $PID"
 fails=0
