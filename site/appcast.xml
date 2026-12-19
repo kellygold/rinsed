@@ -3,6 +3,15 @@
     <channel>
         <title>Rinsed</title>
         <item>
+            <title>0.8</title>
+            <pubDate>Sat, 19 Dec 2026 13:24:03 +1100</pubDate>
+            <sparkle:version>2</sparkle:version>
+            <sparkle:shortVersionString>0.8</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/kellygold/rinsed/releases/download/v0.8/Rinsed-0.8-arm64.dmg" length="65252085" type="application/octet-stream" sparkle:edSignature="25/+4FSXM1FObXgmXUiGD9HBazzwnY8hcRPM5qMYsMLGRIMHC0HcnyuTaHC07u16Sw0v9+kWkgHYdL3yuU+DCw=="/>
+        </item>
+        <item>
             <title>0.7</title>
             <pubDate>Sat, 19 Dec 2026 11:30:59 +1100</pubDate>
             <sparkle:version>1</sparkle:version>
