@@ -193,7 +193,13 @@ public struct PresetDetector: Detector {
                 // inside a longer word ("ID:600357004", "Address:12 Oak St").
                 let whole = (!profile.wholeOnly.contains(String(v)) && (id != "repeat" || kind != "address" || v.count >= 8))
                     || ((i == 0 || row.nrmMap[i - 1].w != row.nrmMap[i].w) && (i + v.count == row.nrm.count || row.nrmMap[i + v.count].w != row.nrmMap[i + v.count - 1].w))
-                if whole, row.nrm[i] == v[0], Array(row.nrm[i..<i + v.count]) == v {
+                // A number found once in this document is looked for again only as a number in its own right: it may not
+                // begin or end part-way through a longer run of digits. Otherwise an account number's digits are
+                // "found" across the middle of two amounts ("47,470.68 -977.53") or the end of a date.
+                let ownNumber = id != "repeat" || !v[0].isNumber && !v[v.count - 1].isNumber
+                    || ((i == 0 || row.nrmMap[i - 1].w != row.nrmMap[i].w || !row.nrm[i - 1].isNumber || !v[0].isNumber)
+                        && (i + v.count == row.nrm.count || row.nrmMap[i + v.count].w != row.nrmMap[i + v.count - 1].w || !row.nrm[i + v.count].isNumber || !v[v.count - 1].isNumber))
+                if whole, ownNumber, row.nrm[i] == v[0], Array(row.nrm[i..<i + v.count]) == v {
                     if let r = row.rect(of: Array(row.nrmMap[i..<i + v.count])) {
                         hits.append(RowHit(rect: r, kind: kind, text: row.written(row.nrmMap[i..<i + v.count])))
                     }
@@ -201,7 +207,8 @@ public struct PresetDetector: Detector {
                 } else { i += 1 }
             }
         }
-        if row.source == .ocr { hits += fuzzyNumbers(row, profile) }
+        // (the allowance for one misread character is for details the person typed in, not for values learned from this page)
+        if row.source == .ocr, id != "repeat" { hits += fuzzyNumbers(row, profile) }
         // A short number (a four-digit PIN) is also matched as a whole run of digits, however the run is laid out:
         // one digit per box, or stuck to a label ("PIN:4821"). It must be the entire run, never part of a longer number.
         var start = 0
@@ -302,6 +309,7 @@ public struct PatternDetector: Detector {
     struct Pattern: @unchecked Sendable { let name: String; let kind: String; let regex: NSRegularExpression }
     static let patterns: [Pattern] = [
         ("ssn", "ssn", #"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)"#),
+        ("ssn", "ssn", #"(?<![\w*])[*xX•#]{3}[- ][*xX•#]{2}[- ]\d{4}(?!\d)"#),   // masked: ***-**-7004
         ("ein", "taxId", #"(?<!\d)\d{2}-\d{7}(?!\d)"#),
         ("phone", "phone", #"(?<!\d)\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?!\d)"#),
         ("email", "email", #"[\w.+-]+@[\w-]+\.[\w.]+"#),
@@ -336,6 +344,7 @@ public struct PatternDetector: Detector {
             }
         }
         let saysSSN = lower.contains("ssn") || lower.contains("social security") || lower.contains("taxpayer id")
+            || lower.range(of: #"\birs\b"#, options: .regularExpression) != nil   // a tax payment line on a statement carries the payer's SSN
         for m in Self.nineDigits.matches(in: s, range: full) {
             let digits = ns.substring(with: m.range).compactMap(\.wholeNumberValue)
             guard digits.count == 9 else { continue }

@@ -207,13 +207,13 @@ final class AppState: ObservableObject {
             var contents: [PageContent] = []
             let n = box.doc.pageCount
             var unreadable: Int?
+            let reader = Engine.ReadAhead(engine, box.doc)   // the next pages' text is recognised while this one is searched
             for i in 0..<n {
                 // Every page must be drawn and read, in order. A page that cannot be is a reason to stop, not to skip:
                 // skipping would put the next page's boxes on the wrong page.
                 guard let p = box.doc.page(at: i) else { unreadable = i + 1; break }
                 if needImages { sizes.append(Engine.Geometry(p).size) }
-                let content = engine.read(p, index: i)
-                guard content.complete, let hits = try? engine.detect(content, profile: compiled) else { unreadable = i + 1; break }
+                guard let content = await reader.page(i), content.complete, let hits = try? engine.detect(content, profile: compiled) else { unreadable = i + 1; break }
                 contents.append(content)
                 found += hits
                 // Reading a page uses big short-lived buffers (the page at text-recognition size, the model's working

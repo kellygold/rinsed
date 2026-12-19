@@ -49,6 +49,11 @@ public struct Engine: Sendable {
     }
 
     public func read(_ page: PDFPage, index: Int, image: CGImage? = nil) -> PageContent {
+        read(page, index: index) { size in (image ?? Self.render(page, scale: ocrScale)).flatMap { PageReader.ocr($0, pageSize: size) } }
+    }
+
+    /// The same, with the text recognition supplied by the caller (see `ReadAhead`, which does it in parallel).
+    func read(_ page: PDFPage, index: Int, recognised: (CGSize) -> [Word]?) -> PageContent {
         let geometry = Geometry(page)
         let visible = CGRect(origin: .zero, size: geometry.size)
         func placed(_ words: [Word]) -> [Word] {
@@ -57,9 +62,7 @@ public struct Engine: Sendable {
         var words: [TextSource: [Word]] = [.textLayer: placed(PageReader.textLayer(page)), .formFields: placed(PageReader.formFields(page))]
         var complete = true
         if useOCR {
-            if let img = image ?? Self.render(page, scale: ocrScale), let read = PageReader.ocr(img, pageSize: geometry.size) {
-                words[.ocr] = read
-            } else { complete = false }
+            if let read = recognised(geometry.size) { words[.ocr] = read } else { complete = false }
         }
         var content = PageContent(index: index, size: geometry.size, words: words)
         content.complete = complete
@@ -113,9 +116,12 @@ public struct Engine: Sendable {
             }
         }
         var pieces = Self.distinct(out)
+        Self.streets(&pieces, in: content)
+        pieces += Self.tails(pieces, in: content)
         pieces += Self.linesBetween(pieces, in: content)
         pieces += Self.lineEnds(pieces, in: content)
         pieces += Self.wraps(pieces, in: content)
+        pieces += Self.captioned(pieces, in: content).filter { !profile.never.contains(normalized($0.text)) }
         // Once the app knows who you are, a name it does not recognise belongs to someone else: a payee, an
         // employer, a preparer. Those are a separate kind so they can be left visible without exposing you.
         // A name that overlaps one of yours is at least partly yours, and is not relabelled.
@@ -128,6 +134,106 @@ public struct Engine: Sendable {
         }
         return Self.grouped(pieces)
     }
+
+    /// A street that a model took for a person: "938 Andrew Wells" read as the name "Andrew Wells", which leaves the
+    /// house number showing and files the street under names. A "name" that follows a house number directly is a
+    /// street: it becomes an address, and the number ("938", "35/980", with "Level 23," before it) joins it.
+    static func streets(_ pieces: inout [Finding], in content: PageContent) {
+        var added: [Finding] = []
+        for i in pieces.indices where pieces[i].kind == "name" && !["presets", "manual", "repeat"].contains(pieces[i].detector) {
+            let p = pieces[i]
+            search: for source in [TextSource.textLayer, .formFields, .ocr] {
+                for row in content.rows(source) {
+                    guard let at = row.firstIndex(where: { p.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }), at > 0 else { continue }
+                    let number = row[at - 1]
+                    guard matches(houseNumber, number.text), row[at].rect.minX - number.rect.maxX < 1.2 * p.rect.height else { continue }
+                    var run = [number]
+                    if at >= 3, units.contains(row[at - 3].text.lowercased()), row[at - 2].text.count <= 5, row[at - 2].text.contains(where: \.isNumber) { run = [row[at - 3], row[at - 2]] + run }
+                    pieces[i].kind = "address"
+                    if !pieces[i].parts.isEmpty { pieces[i].parts[0].kind = "address" }
+                    let rect = run.reduce(CGRect.null) { $0.union($1.rect) }.insetBy(dx: -1, dy: -1)
+                    if !(pieces + added).contains(where: { $0.kind == "address" && $0.rect.intersection(rect).area > 0.6 * rect.area }) {
+                        let text = run.map(\.text).joined(separator: " ")
+                        added.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+                    }
+                    break search
+                }
+            }
+        }
+        pieces += added
+    }
+    private static let houseNumber = try! NSRegularExpression(pattern: #"^\d{2,5}[A-Za-z]?,?$|^\d{1,4}/\d{1,5},?$"#)
+    private static let units: Set<String> = ["level", "unit", "suite", "apt", "apt.", "flat", "floor", "lot"]
+
+    /// The rest of an address on its own line: a street was found, and ", Masonport ACT 2678" follows it. Up to four
+    /// place words and then a postcode are taken, when a comma or a state shows that the address carries on.
+    static func tails(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        var found: [Finding] = []
+        for p in pieces where p.kind == "address" {
+            for source in [TextSource.textLayer, .formFields, .ocr] {
+                for row in content.rows(source) {
+                    guard let j = row.lastIndex(where: { p.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }), j + 1 < row.count,
+                          !matches(postcode, row[j].text) else { continue }
+                    let rest = Array(row[(j + 1)...].prefix(5))
+                    guard rest[0].rect.minX - row[j].rect.maxX < 1.5 * p.rect.height,
+                          let at = rest.firstIndex(where: { matches(postcode, $0.text) }), at > 0,
+                          rest[..<at].allSatisfy({ matches(placeWord, $0.text) && !months.contains(String($0.text.prefix(3)).lowercased()) }) else { continue }
+                    let afterState = matches(state, rest[at - 1].text)
+                    let digits = rest[at].text.prefix { $0.isNumber }.count
+                    guard afterState || (digits == 5 && row[j].text.hasSuffix(",")) else { continue }
+                    let run = Array(rest[...at])
+                    let rect = run.reduce(CGRect.null) { $0.union($1.rect) }.insetBy(dx: -1, dy: -1)
+                    guard !(pieces + found).contains(where: { $0.rect.intersection(rect).area > 0.3 * rect.area }) else { continue }
+                    let text = run.map(\.text).joined(separator: " ")
+                    found.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+                }
+            }
+        }
+        return found
+    }
+
+    /// A number that its label says is personal: the value printed beside or under "Account number", "Social security
+    /// number", "Booking reference", "Identity Protection PIN" and the like. No finder knows a bare "E112524" or
+    /// "3H99PS" by its shape, and on a form the label is printed text while the value is typed into a box under it,
+    /// so the two are never in the same line of the same reading. The label has to be the last few words before the
+    /// value, or the printed line directly above it; amounts and dates are never taken.
+    static func captioned(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        let typed = content.rows(.textLayer)
+        let printed = typed.isEmpty ? content.rows(.ocr) : typed
+        var out: [Finding] = []
+        for source in [TextSource.textLayer, .formFields, .ocr] {
+            for words in content.rows(source) {
+                for (wi, w) in words.enumerated() {
+                    let n = normalized(w.text), digits = n.filter(\.isNumber).count
+                    guard n.count >= 5, n.count <= 20, digits >= 2, matches(idLike, w.text), !matches(amountOrDate, w.text) else { continue }
+                    guard !(pieces + out).contains(where: { $0.page == content.index && $0.rect.intersects(w.rect.insetBy(dx: 1, dy: 1)) }) else { continue }
+                    let beside = words[..<wi].suffix(5).map(\.text).joined(separator: " ")
+                    // the nearest printed line above, and the part of it over this value
+                    let above = printed.filter { $0[0].rect.midY > w.rect.maxY && $0[0].rect.midY - w.rect.maxY < 2.6 * w.rect.height + 8 }
+                        .min { $0[0].rect.midY < $1[0].rect.midY }?
+                        .filter { $0.rect.maxX > w.rect.minX - 40 && $0.rect.minX < w.rect.maxX + 40 }.map(\.text).joined(separator: " ") ?? ""
+                    let label = (above + " | " + beside).lowercased()
+                    func says(_ cues: [String]) -> Bool { cues.contains { label.contains($0) } }
+                    let allDigits = digits == n.count
+                    let kind: String
+                    if allDigits, n.count == 9, says(["social security", "ssn", "taxpayer identification", "taxpayer id"]) { kind = "ssn" }
+                    else if allDigits, n.count == 6, says(["identity protection", "ip pin"]) { kind = "pin" }
+                    else if digits >= 4 || (n.count <= 10 && digits >= 2), says(accountCues) { kind = "account" }
+                    else { continue }
+                    out.append(Finding(Part(rect: w.rect.insetBy(dx: -1, dy: -1), kind: kind, text: w.text, covers: w.text, detector: "caption",
+                                            line: words.map(\.text).joined(separator: " ")), page: content.index))
+                }
+            }
+        }
+        return out
+    }
+    /// A reference written as one run of capitals and digits: "E112524", "Z25-303770", "CA/25651-9", "3H99PS".
+    private static let idLike = try! NSRegularExpression(pattern: #"^[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9][.,;:)]?$"#)
+    private static let amountOrDate = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?[.,;:)]?$|^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[.,;:)]?$|^(19|20)\d{2}[.,;:)]?$"#)
+    private static let accountCues = ["account n", "account #", "account:", "acct", "member n", "member id", "membership n", "policy n", "policy #",
+        "booking ref", "confirmation n", "confirmation code", "reservation n", "control number", "customer n", "customer id", "client n", "client id",
+        "patient id", "patient n", "employee id", "employee n", "claim n", "our ref", "your ref", "reference n", "loan n", "licence n", "license n",
+        "passport n", "record locator", "loan ", "brokerage ", "routing n"]
 
     /// A short line sandwiched inside an address: "Apt 13A" or "#18" on a line of its own between a street and a
     /// town that were both found. No finder recognises a unit number by itself, but a line that starts at the same
@@ -331,17 +437,69 @@ public struct Engine: Sendable {
         return Self.grouped(Self.distinct(all))
     }
 
+    /// Reads a document's pages in order, recognising the text of the next few pages on other cores meanwhile.
+    /// Text recognition is the slow part of reading a page and each page's is independent, so by the time the
+    /// caller has finished with one page the next is usually ready. Pages are drawn one at a time, on the caller's
+    /// thread (PDFKit is not asked to do two things at once); only the recognition of the drawn images overlaps.
+    public final class ReadAhead: @unchecked Sendable {
+        private let engine: Engine, doc: PDFDocument, ahead: Int
+        private var started: [Int: Task<[Word]?, Never>] = [:]
+        public init(_ engine: Engine, _ doc: PDFDocument, ahead: Int = 3) { self.engine = engine; self.doc = doc; self.ahead = ahead }
+
+        /// Page `i`, or nil if it does not exist. Call for 0, 1, 2 … in order, from one task.
+        public func page(_ i: Int) async -> PageContent? {
+            guard let page = doc.page(at: i) else { return nil }
+            guard engine.useOCR else { return engine.read(page, index: i) }
+            for k in i..<min(doc.pageCount, i + 1 + ahead) where started[k] == nil {
+                guard let p = doc.page(at: k) else { continue }
+                let size = Geometry(p).size, image = Engine.render(p, scale: engine.ocrScale)
+                started[k] = Task.detached(priority: .userInitiated) { image.flatMap { PageReader.ocr($0, pageSize: size) } }
+            }
+            let words = await started.removeValue(forKey: i)?.value
+            return engine.read(page, index: i) { _ in words }
+        }
+    }
+
+    /// Every page of a document, read. Each page is drawn in turn, then their text is recognised side by side, a few
+    /// pages at a time. nil for a page that does not exist.
+    func readAll(_ doc: PDFDocument) -> [PageContent?] {
+        var contents = [PageContent?](repeating: nil, count: doc.pageCount)
+        guard useOCR else { return (0..<doc.pageCount).map { i in doc.page(at: i).map { read($0, index: i) } } }
+        for from in stride(from: 0, to: doc.pageCount, by: 4) {
+            let group = Array(from..<min(doc.pageCount, from + 4))
+            let drawn = group.map { i in doc.page(at: i).map { ($0, Geometry($0).size, Self.render($0, scale: ocrScale)) } }
+            var words = [[Word]?](repeating: nil, count: group.count)
+            words.withUnsafeMutableBufferPointer { out in
+                let slots = UncheckedSlots(out)
+                DispatchQueue.concurrentPerform(iterations: group.count) { k in
+                    if let d = drawn[k], let image = d.2 { slots.set(k, PageReader.ocr(image, pageSize: d.1)) }
+                }
+            }
+            for (k, i) in group.enumerated() { if let d = drawn[k] { contents[i] = read(d.0, index: i) { _ in words[k] } } }
+        }
+        return contents
+    }
+
     /// nil when any page could not be read: a partial reading is not a basis for redacting.
     public func analyze(_ doc: PDFDocument, profile: Profile) -> [Finding]? {
         let compiled = CompiledProfile(profile)
         var all: [Finding] = [], pages: [PageContent] = []
-        for i in 0..<doc.pageCount {
-            guard let page = doc.page(at: i) else { return nil }
-            let content = read(page, index: i)
-            guard content.complete else { return nil }
+        for item in readAll(doc) {
+            guard let content = item, content.complete else { return nil }
             pages.append(content)
             guard let found = try? detect(content, profile: compiled) else { return nil }
             all += found
+        }
+        return repeats(in: pages, of: all, profile: compiled)
+    }
+
+    /// The same result, with the next pages' text recognised while each page is searched (see `ReadAhead`).
+    public func analyzeAhead(_ doc: PDFDocument, profile: Profile) async -> [Finding]? {
+        let compiled = CompiledProfile(profile), reader = ReadAhead(self, doc)
+        var all: [Finding] = [], pages: [PageContent] = []
+        for i in 0..<doc.pageCount {
+            guard let content = await reader.page(i), content.complete, let found = try? detect(content, profile: compiled) else { return nil }
+            pages.append(content); all += found
         }
         return repeats(in: pages, of: all, profile: compiled)
     }
@@ -403,9 +561,9 @@ public struct Engine: Sendable {
         e.useOCR = true
         let compiled = CompiledProfile(profile)
         var all: [Finding] = [], checked = true
+        let contents = e.readAll(doc)
         for i in 0..<doc.pageCount {
-            guard let page = doc.page(at: i) else { checked = false; continue }
-            let content = e.read(page, index: i)
+            guard let content = contents[i] else { checked = false; continue }
             if !content.complete { checked = false }
             all += (try? e.detect(content, profile: compiled)) ?? []   // no model here, so this cannot fail
             for box in covered where box.page == i {
@@ -428,6 +586,13 @@ public struct Engine: Sendable {
             return across / w.rect.width * CGFloat(w.text.count) >= 2.5
         }
     }
+}
+
+/// Lets separate threads each fill their own slot of one array.
+private struct UncheckedSlots<T>: @unchecked Sendable {
+    let base: UnsafeMutableBufferPointer<T>
+    init(_ b: UnsafeMutableBufferPointer<T>) { base = b }
+    func set(_ i: Int, _ v: T) { base[i] = v }
 }
 
 public extension CGRect { var area: CGFloat { isNull ? 0 : width * height } }

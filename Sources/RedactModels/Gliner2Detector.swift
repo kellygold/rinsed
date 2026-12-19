@@ -49,7 +49,12 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let loaded { return loaded.session }
         let env = try ORTEnv(loggingLevel: .warning)
-        let session = try ORTSession(env: env, modelPath: modelPath, sessionOptions: try ORTSessionOptions())
+        let options = try ORTSessionOptions()
+        // Left alone the runtime starts a thread per core and keeps them all spinning, for no gain: a call is as
+        // fast on four as on eighteen. Four each, two calls at a time, is quicker and leaves the other cores for
+        // text recognition (measured on a 28-page document; RINSED_ORT_THREADS overrides for measuring).
+        try options.setIntraOpNumThreads(ProcessInfo.processInfo.environment["RINSED_ORT_THREADS"].flatMap(Int32.init) ?? 4)
+        let session = try ORTSession(env: env, modelPath: modelPath, sessionOptions: options)
         loaded = (env, session)
         return session
     }
@@ -61,11 +66,17 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
     private static let numericKinds: Set<String> = ["ssn", "account", "card", "phone", "dateOfBirth"]
     /// Dollar amounts are never identity. The model sometimes reads "5,972.61" as an ID or phone number, so
     /// anything shaped like money is thrown out before it becomes a box.
-    private static let money = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}(,\d{3})*(\.\d{2})?\)?$|^[($-]*\d+\.\d{2}\)?$"#)
+    /// (Text recognition often reads the comma in "152,934.98" as a full stop, so either mark may group thousands.)
+    private static let money = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?$|^[($-]*\d+\.\d{2,3}\)?%?$"#)
     static func looksLikeMoney(_ t: String) -> Bool {
-        let s = t.trimmingCharacters(in: .whitespaces)
-        guard s.contains(",") || s.contains(".") || s.contains("$") else { return false }
-        return money.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+        // every piece of it has to be an amount: "1,837.64 537.02" is two amounts, "1,837.64 Elm St" is not
+        let pieces = t.split(separator: " ")
+        guard !pieces.isEmpty else { return false }
+        return pieces.allSatisfy { piece in
+            let s = String(piece)
+            guard s.contains(",") || s.contains(".") || s.contains("$") else { return false }
+            return money.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+        }
     }
 
     /// `folder` holds the exported model (`gliner2_pii_fp16w.onnx` or any `gliner2_pii*.onnx`) and `tokenizer.json`.
@@ -176,6 +187,7 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
     public func detect(rows: [Row], profile: CompiledProfile) throws -> [[RowHit]] {
         var hits = [[RowHit]](repeating: [], count: rows.count)
         // Page text = rows joined by newlines, cut on row boundaries into pieces the model handles comfortably.
+        var pieces: [(text: String, owner: [(row: Int, char: Int)?])] = []
         var i = 0
         while i < rows.count {
             var text = String.UnicodeScalarView()
@@ -190,7 +202,22 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                 }
                 j += 1
             }
-            for span in try extract(String(text)) {
+            pieces.append((String(text), owner)); i = j
+        }
+        // One call to the model does not keep every core busy, so a page's pieces are read a few at a time.
+        var spans = [Result<[Span], Error>?](repeating: nil, count: pieces.count)
+        spans.withUnsafeMutableBufferPointer { out in
+            let slots = Slots(out)
+            for from in stride(from: 0, to: pieces.count, by: parallel) {
+                DispatchQueue.concurrentPerform(iterations: min(parallel, pieces.count - from)) { k in
+                    slots.set(from + k, Result { try self.extract(pieces[from + k].text) })
+                }
+            }
+        }
+        for (n, piece) in pieces.enumerated() {
+            let owner = piece.owner
+            guard let result = spans[n] else { continue }
+            for span in try result.get() {
                 // a span may run over a line break: one box per row it touches
                 var byRow: [Int: (lo: Int, hi: Int)] = [:]
                 for k in span.start..<min(span.end, owner.count) {
@@ -207,14 +234,31 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                     // a date is only a date of birth if the line, or the caption line above it, says so
                     if labels[span.label].kind == "dateOfBirth" {
                         let context = (rows[r].text + " " + (r > 0 ? rows[r - 1].text : "")).lowercased()
-                        guard context.contains("birth") || context.contains("dob") || context.contains("born") else { continue }
+                        func says(_ s: String) -> Bool { s.contains("birth") || s.contains("dob") || s.contains("born") }
+                        // ...or the heading of the column it is in does (a table of people, one date of birth each)
+                        // Every row between the heading and this one must hold a date in the same column: on a form,
+                        // a date further down the page under some other label is not a date of birth.
+                        func inColumn(_ w: Word) -> Bool { w.rect.minX < rect.maxX + 30 && w.rect.maxX > rect.minX - 30 }
+                        var heading = false
+                        for above in rows[..<r].reversed() {
+                            if above.words.contains(where: { says($0.text.lowercased()) && inColumn($0) }) { heading = true; break }
+                            guard above.words.contains(where: { inColumn($0) && $0.text.filter(\.isNumber).count >= 4 && ($0.text.contains("/") || $0.text.contains("-") || $0.text.contains(".")) }) else { break }
+                        }
+                        guard says(context) || heading else { continue }
                     }
                     hits[r].append(RowHit(rect: rect, kind: labels[span.label].kind, text: String(chars[range.lo...range.hi])))
                 }
             }
-            i = j
         }
         return hits
+    }
+
+    /// How many pieces of a page are given to the model at once.
+    public var parallel = ProcessInfo.processInfo.environment["RINSED_MODEL_PARALLEL"].flatMap(Int.init) ?? 2
+    private struct Slots<T>: @unchecked Sendable {
+        let base: UnsafeMutableBufferPointer<T>
+        init(_ b: UnsafeMutableBufferPointer<T>) { base = b }
+        func set(_ i: Int, _ v: T) { base[i] = v }
     }
 }
 

@@ -171,8 +171,11 @@ public struct Finding: Identifiable, Hashable, Sendable {
     static func named(_ parts: [Part]) -> [Part] {
         parts.enumerated().filter { i, p in
             !parts.enumerated().contains { j, o in
-                guard j != i, o.rect.insetBy(dx: -1.5, dy: -1.5).contains(p.rect) else { return false }
+                guard j != i else { return false }
                 let a = normalized(o.text), b = normalized(p.text)
+                // (a looser match of the same spot is wider and says less: "600-35-700" around "600-35-7004" on a scan)
+                if p.rect.insetBy(dx: -1.5, dy: -1.5).contains(o.rect), a.count > b.count, a.contains(b) { return true }
+                guard o.rect.insetBy(dx: -1.5, dy: -1.5).contains(p.rect) else { return false }
                 return a.contains(b) && (a.count > b.count || j < i)   // (of two that say the same, the first is the one named)
             }
         }.map(\.element)

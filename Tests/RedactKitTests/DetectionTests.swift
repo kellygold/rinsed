@@ -418,4 +418,78 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertTrue(found.contains("#18"))
         XCTAssertFalse(found.contains("644.85"))
     }
+
+    func testANumberFoundOnceIsNotFoundAgainInsideOtherNumbers() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: 60, height: 10)) }
+        let first = [w("Account", 72, 700), w("470689", 140, 700)]
+        let model = Finding(Part(rect: first[1].rect, kind: "account", text: "470689", covers: "470689", detector: "model"), page: 0)
+        for source in [TextSource.textLayer, .ocr] {
+            let words = first + [w("47,470.68", 72, 660), w("-977.53", 140, 660),          // its digits across two amounts
+                                 w("04/70/689", 72, 620), w("1470689", 140, 620), w("4706891", 210, 620),
+                                 w("Ref:470689", 72, 580), w("470-689", 140, 580), w("470689.", 210, 580)]
+            let content = PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [source: words])
+            let again = Engine().repeats(in: [content], of: [model], profile: CompiledProfile(Profile())).flatMap(\.parts).filter { $0.detector == "repeat" }
+            XCTAssertEqual(again.filter { $0.rect.minY > 570 && $0.rect.minY < 590 }.count, 3, "after a label, with a dash, before a full stop (\(source)): \(again.map(\.text))")
+            XCTAssertFalse(again.contains { $0.rect.minY < 670 && $0.rect.minY > 650 }, "not across two amounts (\(source)): \(again.map(\.text))")
+            XCTAssertFalse(again.contains { $0.text.contains("1470689") || $0.text.contains("4706891") }, "not inside a longer number: \(again.map(\.text))")
+        }
+    }
+
+    func testANumberIsFoundByItsLabel() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat = 40) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 10)) }
+        let printed = [w("Account", 72, 700), w("number", 116, 700), w("(see", 160, 700), w("instructions)", 204, 700),
+                       w("Your", 320, 700), w("social", 364, 700), w("security", 408, 700), w("number", 452, 700),
+                       w("Our", 72, 640), w("ref", 116, 640), w("CA/25651-9", 160, 640, 60), w("dated", 230, 640), w("03/25/2026", 274, 640, 60),
+                       w("BOOKING", 72, 600), w("REFERENCE", 116, 600, 60), w("3H99PS", 190, 600),
+                       w("Account", 72, 560), w("balance", 116, 560), w("12,480.55", 160, 560, 60),
+                       w("Invoice", 72, 520), w("E998877", 116, 520), w("Total", 200, 520), w("2026", 244, 520),
+                       w("Identity", 72, 480), w("Protection", 116, 480), w("PIN", 160, 480), w("157313", 204, 480),
+                       w("Line", 72, 440), w("number", 116, 440), w("123456", 160, 440)]
+        let fields = [w("E112524", 72, 684), w("600357004", 330, 684, 60)]   // typed into the boxes under the labels
+        let content = PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: printed, .formFields: fields])
+        let found = Dictionary(Engine.captioned([], in: content).map { ($0.text, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(found, ["E112524": "account", "600357004": "ssn", "CA/25651-9": "account", "3H99PS": "account", "157313": "pin"])
+        // something already found there is not found twice
+        let already = Finding(Part(rect: fields[0].rect, kind: "account", text: "E112524", covers: "E112524", detector: "model"), page: 0)
+        XCTAssertFalse(Engine.captioned([already], in: content).contains { $0.text == "E112524" })
+    }
+
+    func testAStreetTakenForAPersonBecomesAnAddressWithItsNumber() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: 40, height: 10)) }
+        func name(_ words: [Word]) -> Finding {
+            let r = words.reduce(CGRect.null) { $0.union($1.rect) }
+            return Finding(Part(rect: r, kind: "name", text: words.map(\.text).joined(separator: " "), covers: "", detector: "model"), page: 0)
+        }
+        let words = [w("938", 72, 700), w("Andrew", 116, 700), w("Wells", 160, 700),
+                     w("Level", 72, 660), w("23,", 116, 660), w("620", 160, 660), w("Benjamin", 204, 660), w("Chase", 248, 660),
+                     w("Dear", 72, 620), w("Andrew", 116, 620), w("Wells", 160, 620),
+                     w("1", 72, 580), w("Tracy", 116, 580), w("Waters", 160, 580),            // a numbered list of people
+                     w("35/980", 72, 540), w("Henry", 116, 540), w("Basin", 160, 540)]
+        var pieces = [name([words[1], words[2]]), name([words[6], words[7]]), name([words[9], words[10]]), name([words[12], words[13]]), name([words[15], words[16]])]
+        Engine.streets(&pieces, in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]))
+        XCTAssertEqual(pieces.prefix(5).map(\.kind), ["address", "address", "name", "name", "address"])
+        XCTAssertEqual(Set(pieces.dropFirst(5).map(\.text)), ["938", "Level 23, 620", "35/980"])
+    }
+
+    func testAnAddressCarriesOnToItsPostcodeOnTheSameLine() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: 40, height: 10)) }
+        func address(_ words: [Word]) -> Finding {
+            let r = words.reduce(CGRect.null) { $0.union($1.rect) }
+            return Finding(Part(rect: r, kind: "address", text: words.map(\.text).joined(separator: " "), covers: "", detector: "model"), page: 0)
+        }
+        let words = [w("50/335", 72, 700), w("Cummings", 116, 700), w("Cruiseway,", 160, 700), w("Masonport", 204, 700), w("ACT", 248, 700), w("2678", 292, 700), w("from", 336, 700),
+                     w("12", 72, 660), w("Oak", 116, 660), w("St", 160, 660), w("Invoice", 204, 660), w("20261", 248, 660),
+                     w("9", 72, 620), w("Elm", 116, 620), w("Rd,", 160, 620), w("Springfield,", 204, 620), w("62704", 248, 620),
+                     w("7", 72, 580), w("Ash", 116, 580), w("Ct,", 160, 580), w("March", 204, 580), w("2026", 248, 580)]
+        let pieces = [address(Array(words[0...2])), address(Array(words[7...9])), address(Array(words[12...14])), address(Array(words[17...19]))]
+        let tails = Engine.tails(pieces, in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]))
+        XCTAssertEqual(Set(tails.map(\.text)), ["Masonport ACT 2678", "Springfield, 62704"])
+    }
+
+    func testALooserMatchOfTheSameSpotIsNotNamedTwice() {
+        let exact = Part(rect: CGRect(x: 79, y: 99, width: 62, height: 12), kind: "ssn", text: "600-35-7004", covers: "600-35-7004", detector: "presets")
+        let loose = Part(rect: CGRect(x: 67, y: 99, width: 86, height: 12), kind: "ssn", text: "600-35-700", covers: "600-35-7004", detector: "presets")
+        XCTAssertEqual(Finding.named([loose, exact]).map(\.text), ["600-35-7004"])
+        XCTAssertEqual(Finding.named([exact, loose]).map(\.text), ["600-35-7004"])
+    }
 }

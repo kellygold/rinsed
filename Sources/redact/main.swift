@@ -76,9 +76,18 @@ func collisions(in jobs: [Job], manifest: String? = nil, model: String? = nil) -
     return nil
 }
 
+final class Box: @unchecked Sendable { var value: [Finding]? }
+
 func run(_ job: Job, engine: Engine) -> Int? {
     guard let doc = PDFDocument(url: URL(fileURLWithPath: job.in)) else { fputs("cannot open \(job.in)\n", stderr); return nil }
-    guard let findings = engine.analyze(doc, profile: loadProfile(job.profile)) else { fputs("a page could not be read: \(job.in)\n", stderr); return nil }
+    // RINSED_AHEAD=1 reads the way the app does (the next page's text is recognised while this one is searched), for timing.
+    var read: [Finding]?
+    if ProcessInfo.processInfo.environment["RINSED_AHEAD"] != nil {
+        let done = DispatchSemaphore(value: 0), box = Box()
+        Task.detached { box.value = await engine.analyzeAhead(doc, profile: loadProfile(job.profile)); done.signal() }
+        done.wait(); read = box.value
+    } else { read = engine.analyze(doc, profile: loadProfile(job.profile)) }
+    guard let findings = read else { fputs("a page could not be read: \(job.in)\n", stderr); return nil }
     do { try engine.export(doc, findings: findings, to: URL(fileURLWithPath: job.out)) } catch { fputs("export failed \(job.in): \(error.localizedDescription)\n", stderr); return nil }
     if let rp = job.report {
         let rows = findings.map { ["page": $0.page, "kind": $0.kind, "detector": $0.detector, "text": $0.text, "context": $0.context,
