@@ -88,6 +88,47 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         let wordy = words.count
         return wordy >= 2 && letters > 2 * digits
     }
+    /// A span with the words the model swept up at its ends taken off: "…VIC 2823, and for your partner" is the address
+    /// up to the postcode, "BSB 285-135" and "XXXX 1723 Statement" are the numbers, "George Norris Date" is the name.
+    static func trimmed(_ chars: [Character], _ lo: Int, _ hi: Int, kind: String) -> (lo: Int, hi: Int)? {
+        var lo = lo, hi = hi
+        func word(_ a: Int, _ b: Int) -> String { String(chars[a...b]).trimmingCharacters(in: .punctuationCharacters) }
+        func last() -> (from: Int, text: String)? {
+            guard let gap = (lo...hi).last(where: { chars[$0] == " " }), gap < hi else { return nil }
+            return (gap + 1, word(gap + 1, hi))
+        }
+        func first() -> (to: Int, text: String)? {
+            guard let gap = (lo...hi).first(where: { chars[$0] == " " }), gap > lo else { return nil }
+            return (gap - 1, word(lo, gap - 1))
+        }
+        func realWord(_ t: String) -> Bool { t.count >= 3 && t.allSatisfy(\.isLetter) && Set(t.lowercased()).count > 1 }
+        if kind == "address" {
+            // "(the Landlord)", "(the Premises)" after it
+            if let open = (lo...hi).first(where: { chars[$0] == "(" }), open > lo + 1, chars[open - 1] == " ",
+               !chars[open...hi].contains(where: \.isNumber) { hi = open - 2 }
+            while let w = last(), !w.text.isEmpty, w.text == w.text.lowercased(), fillers.contains(w.text) { hi = w.from - 2 }
+        } else if kind.lowercased().hasSuffix("name") {
+            while let w = last(), ["date", "dob", "address", "phone", "email", "sex", "gender"].contains(w.text.lowercased()) { hi = w.from - 2 }
+        } else if numericKinds.contains(kind), kind != "dateOfBirth", chars[lo...hi].filter(\.isNumber).count >= 4 {
+            while let w = last(), realWord(w.text) { hi = w.from - 2 }
+            while let w = first(), realWord(w.text) { lo = w.to + 2 }
+        }
+        while lo < hi, chars[hi] == " " || chars[hi] == "," { hi -= 1 }
+        return lo <= hi ? (lo, hi) : nil
+    }
+    static let fillers: Set<String> = ["and", "for", "your", "the", "of", "partner", "me", "to", "in", "at", "on", "or", "is", "by", "with", "from", "a", "an", "our", "you", "we"]
+    /// Numbers the model takes for identity that are not: the last digits of a shop's name on a statement line
+    /// ("FUEL STOP 2281" as a card), a flight number ("WA417" as an account), a price ("£115.39" as an ID).
+    static func notPrivate(_ t: String, kind: String, line: String) -> Bool {
+        guard numericKinds.contains(kind), kind != "dateOfBirth" else { return false }
+        if t.contains(where: { "$£€¥".contains($0) }) { return true }
+        let l = line.lowercased()
+        if kind == "card", t.filter(\.isNumber).count < 8, !t.contains(where: { "Xx*•#".contains($0) }),
+           l.range(of: #"card|ending|visa|mastercard|amex|debit"#, options: .regularExpression) == nil { return true }
+        if kind == "account", t.range(of: #"^[A-Z]{2}\d{2,4}[.,;]?$"#, options: .regularExpression) != nil,
+           l.range(of: #"account|acct|\bref|member|policy|booking|\bid\b|\bno\b|number|code"#, options: .regularExpression) == nil { return true }
+        return false
+    }
     /// The printed caption of an address box and nothing else: "City or town, state", "Street address (the Premises)".
     static func onlyCaptions(_ t: String, kind: String) -> Bool {
         guard kind == "address", !t.contains(where: \.isNumber) else { return false }
@@ -95,10 +136,11 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         return !words.isEmpty && words.allSatisfy { captions.contains($0) }
     }
     static let captions: Set<String> = ["city", "town", "suburb", "state", "province", "country", "county", "zip", "postal", "postcode", "code", "street", "address", "apt",
-        "no", "number", "or", "and", "of", "for", "the", "your", "a", "an", "to", "at", "in", "on", "premises", "property", "residential", "mailing", "home", "location", "foreign"]
+        "no", "number", "or", "and", "of", "for", "the", "your", "a", "an", "to", "at", "in", "on", "premises", "property", "residential", "mailing", "home", "location", "foreign",
+        "unit", "apartment", "house", "name", "flat", "building", "suite", "line"]
     static let companies: Set<String> = ["corp", "corporation", "inc", "incorporated", "llc", "ltd", "limited", "pty", "plc", "etf", "fund", "funds", "trust", "bank", "company",
         "holdings", "index", "treasury", "dividend", "dividends", "equity", "total", "shares", "ishares", "portfolio", "securities", "markets", "airlines", "airways", "hotel",
-        "pharmacy", "hospital", "clinic", "university", "insurance", "services", "associates", "partners"]
+        "pharmacy", "hospital", "clinic", "university", "insurance", "services", "associates", "partners", "berkshire", "hathaway"]
     static let roles: Set<String> = ["the", "a", "an", "of", "and", "or", "landlord", "landlords", "tenant", "tenants", "agent", "occupant", "occupants", "patient", "hospital",
         "lessor", "lessee", "buyer", "seller", "vendor", "purchaser", "borrower", "lender", "employer", "employee", "client", "customer", "applicant", "guarantor", "insured",
         "insurer", "plaintiff", "defendant", "claimant", "respondent", "provider", "doctor", "physician", "nurse", "member", "owner", "party", "parties", "company", "language",
@@ -260,9 +302,11 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                     byRow[o.row] = byRow[o.row].map { (min($0.lo, o.char), max($0.hi, o.char)) } ?? (o.char, o.char)
                 }
                 for (r, range) in byRow {
-                    guard let rect = rows[r].rect(characters: range.lo..<range.hi + 1) else { continue }
                     let chars = Array(rows[r].text)
+                    guard let range = Self.trimmed(chars, range.lo, range.hi, kind: labels[span.label].kind),
+                          let rect = rows[r].rect(characters: range.lo..<range.hi + 1) else { continue }
                     let found = String(chars[range.lo...range.hi])
+                    if Self.notPrivate(found, kind: labels[span.label].kind, line: rows[r].text) { continue }
                     if Self.looksLikeMoney(found) { continue }
                     if Self.notAName(found, kind: labels[span.label].kind) || Self.notANumber(found, kind: labels[span.label].kind)
                         || Self.onlyCaptions(found, kind: labels[span.label].kind) { continue }

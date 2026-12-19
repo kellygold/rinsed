@@ -642,6 +642,33 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertEqual(all.map(\.text), ["NSW", "12 Oak St Manly"])
     }
 
+    func testFlightCitiesAndStatementReferencesAreNotIdentity() {
+        func found(_ text: String, _ kind: String, x: CGFloat, y: CGFloat, line: String = "") -> Finding {
+            Finding(Part(rect: CGRect(x: x, y: y, width: 60, height: 10), kind: kind, text: text, covers: text, detector: "gliner2-pii", line: line), page: 0)
+        }
+        // one city with its airport, nothing of an address near it
+        var flights = [found("Denver DEN", "address", x: 100, y: 700), found("12 Oak St", "address", x: 100, y: 300), found("Manly", "address", x: 100, y: 288)]
+        Engine.dropLoneRegions(&flights)
+        XCTAssertEqual(flights.map(\.text), ["12 Oak St", "Manly"], "a town under its street stays")
+        // one town alone is kept; a page of them is a timetable
+        var one = [found("Springfield", "address", x: 100, y: 700)]
+        Engine.dropLoneRegions(&one)
+        XCTAssertEqual(one.count, 1)
+        var many = ["Tokyo", "Dublin", "Sydney", "Auckland"].enumerated().map { found($1, "address", x: 100 + CGFloat($0) * 120, y: 700 - CGFloat($0) * 60) }
+        Engine.dropLoneRegions(&many)
+        XCTAssertTrue(many.isEmpty)
+        // a reference against every line of a statement, but not two real account numbers
+        var refs = (0..<8).map { found("13527968\($0)6", $0 % 2 == 0 ? "account" : "card", x: 300, y: 700 - CGFloat($0) * 14, line: "02/10 WOODLANDS GROCER 13527968\($0)6 45.10") }
+        refs += [found("038252642", "account", x: 120, y: 200, line: "Account 038252642"), found("118252643", "account", x: 120, y: 186, line: "Savings 118252643")]
+        Engine.dropReferenceColumns(&refs)
+        XCTAssertEqual(refs.map(\.text), ["038252642", "118252643"])
+        // the number that names a security, under its heading
+        var held = [found("037833100", "account", x: 300, y: 600), found("038252642", "account", x: 100, y: 600)]
+        let statement = PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: [Word(text: "CUSIP", rect: CGRect(x: 300, y: 640, width: 34, height: 10))]])
+        Engine.dropReferenceColumns(&held, in: statement)
+        XCTAssertEqual(held.map(\.text), ["038252642"])
+    }
+
     func testAustralianMobileNumbersAndOtherBuiltInShapes() {
         func kinds(_ words: [String]) -> [String] {
             PatternDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 70), 60) }), profile: CompiledProfile(profile([]))).map(\.kind)

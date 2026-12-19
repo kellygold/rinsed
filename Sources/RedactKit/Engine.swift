@@ -153,7 +153,14 @@ public struct Engine: Sendable {
         pieces += Self.lineEnds(pieces, in: content)
         pieces += Self.wraps(pieces, in: content)
         pieces += Self.captioned(pieces, in: content).filter { !profile.never.contains(normalized($0.text)) }
+        // (the printed caption of a form's address box, however it was reached: "Postcode *", "Street address*")
+        pieces.removeAll { p in
+            guard p.kind == "address", !["presets", "manual"].contains(p.detector), !p.text.contains(where: \.isNumber) else { return false }
+            let said = p.text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+            return !said.isEmpty && said.allSatisfy { Self.boxCaptions.contains($0) }
+        }
         Self.dropLoneRegions(&pieces)
+        Self.dropReferenceColumns(&pieces, in: content)
         // Once the app knows who you are, a name it does not recognise belongs to someone else: a payee, an
         // employer, a preparer. Those are a separate kind so they can be left visible without exposing you.
         // A name that overlaps one of yours is at least partly yours, and is not relabelled.
@@ -477,16 +484,57 @@ public struct Engine: Sendable {
     /// It is kept when it sits with the rest of an address: beside another part on its line, or on the line under or over one.
     static func dropLoneRegions(_ pieces: inout [Finding]) {
         let all = pieces
+        // pages where a model picked out several single place names: a table of flights or of branches, not one address
+        let single = all.filter { $0.kind == "address" && !["presets", "patterns", "repeat"].contains($0.detector)
+            && $0.text.range(of: #"^[A-Z][A-Za-z'-]+,?( [A-Z]{3})?$"#, options: .regularExpression) != nil }
+        let manyPlaces = Set(Dictionary(grouping: single, by: \.page).filter { $0.value.count >= 4 }.keys)
+        // (so is one place name a model picked out with nothing around it: the cities of a flight, "Denver DEN")
+        func lone(_ p: Finding) -> Bool {
+            if onlyARegion(p.text) { return true }
+            guard !["presets", "patterns", "repeat"].contains(p.detector) else { return false }
+            if p.text.range(of: #"^[A-Z][A-Za-z'-]+,? [A-Z]{3}$"#, options: .regularExpression) != nil { return true }
+            return manyPlaces.contains(p.page) && p.text.range(of: #"^[A-Z][A-Za-z'-]+,?$"#, options: .regularExpression) != nil
+        }
         pieces.removeAll { p in
-            guard p.kind == "address", onlyARegion(p.text) else { return false }
+            guard p.kind == "address", lone(p) else { return false }
             let h = max(p.rect.height, 8)
             return !all.contains { o in
-                guard o.kind == "address", o.page == p.page, o.rect != p.rect, !onlyARegion(o.text) else { return false }
+                guard o.kind == "address", o.page == p.page, o.rect != p.rect, !lone(o) else { return false }
                 let sameLine = abs(o.rect.midY - p.rect.midY) < 0.6 * h && max(o.rect.minX - p.rect.maxX, p.rect.minX - o.rect.maxX) < 14 * h
                 let stacked = abs(o.rect.midY - p.rect.midY) < 4 * h && o.rect.minX < p.rect.maxX + 6 * h && o.rect.maxX > p.rect.minX - 6 * h
                 return sameLine || stacked || o.rect.intersects(p.rect)
             }
         }
+    }
+    /// The reference number printed against every line of a statement is not an account number, though a model
+    /// calls it one: six or more numbers of one length down one column, on lines that do not say what they are.
+    /// Nor is the CUSIP or ISIN printed beside each holding of a brokerage statement: it names the security, and is the
+    /// same for everyone who owns it.
+    static func dropReferenceColumns(_ pieces: inout [Finding], in content: PageContent) {
+        let headings = [TextSource.textLayer, .ocr].flatMap { content.words[$0] ?? [] }
+            .filter { ["cusip", "isin", "sedol"].contains($0.text.lowercased().trimmingCharacters(in: .punctuationCharacters)) }
+        if !headings.isEmpty {
+            pieces.removeAll { p in
+                guard ["account", "ssn", "taxId"].contains(p.kind), !["presets", "manual"].contains(p.detector),
+                      p.text.range(of: #"^[A-Z0-9]{7,12}$"#, options: .regularExpression) != nil else { return false }
+                return headings.contains { $0.rect.minY > p.rect.maxY && $0.rect.minX < p.rect.maxX + 12 && $0.rect.maxX > p.rect.minX - 12 }
+            }
+        }
+        dropReferenceColumns(&pieces)
+    }
+    static func dropReferenceColumns(_ pieces: inout [Finding]) {
+        func candidate(_ p: Finding) -> Bool {
+            ["account", "card"].contains(p.kind) && !["presets", "patterns", "repeat", "caption"].contains(p.detector)
+                && p.text.range(of: #"^[A-Z0-9-]{4,16}$"#, options: .regularExpression) != nil
+                && p.parts.first.map { $0.line.lowercased().range(of: #"account|acct|a/c|iban|bsb|routing|member|policy|card"#, options: .regularExpression) == nil } ?? true
+        }
+        let column = pieces.filter(candidate)
+        var drop = Set<UUID>()
+        for p in column where !drop.contains(p.id) {
+            let same = column.filter { $0.page == p.page && abs($0.rect.minX - p.rect.minX) < 4 && $0.text.count == p.text.count }
+            if same.count >= 6 { same.forEach { drop.insert($0.id) } }
+        }
+        pieces.removeAll { drop.contains($0.id) }
     }
     static func onlyARegion(_ t: String) -> Bool {
         guard !t.contains(where: \.isNumber) else { return false }
@@ -583,6 +631,8 @@ public struct Engine: Sendable {
                                 while b + 1 < line.count, line[b + 1].rect.minX - line[b].rect.maxX < 0.9 * line[b].rect.height { b += 1 }
                                 label = line[a...b].map(\.text).joined(separator: " ").lowercased() + " n"
                                 tight = label.replacingOccurrences(of: " ", with: "")
+                                // (the reference printed against each line of a statement, or a flight number, is nobody's ID)
+                                if label.range(of: #"^(reference|ref\.?|transaction|trans\.?|txn|flight|receipt)( id| ref\w*| no\.?| number| #)? n$"#, options: .regularExpression) != nil { label = ""; tight = "" }
                             }
                             break
                         }
@@ -643,12 +693,17 @@ public struct Engine: Sendable {
                     let rect = run.reduce(CGRect.null) { $0.union($1.rect) }.insetBy(dx: -1, dy: -1)
                     guard !(pieces + found).contains(where: { $0.rect.intersection(rect).area > 0.3 * rect.area }) else { continue }
                     let text = run.map(\.text).joined(separator: " ")
+                    // (the printed caption of the next box of a form is not a line of the address: "Street address *", "State / county")
+                    let said = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+                    if !text.contains(where: \.isNumber), !said.isEmpty, said.allSatisfy({ boxCaptions.contains($0) }) { continue }
                     found.append(Finding(Part(rect: rect, kind: "address", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
                 }
             }
         }
         return found
     }
+    static let boxCaptions: Set<String> = ["city", "town", "suburb", "state", "province", "country", "county", "zip", "postal", "postcode", "code", "street", "address",
+        "apt", "no", "number", "or", "and", "of", "the", "your", "unit", "apartment", "house", "name", "flat", "building", "suite", "line", "residential", "mailing", "home"]
 
     /// The rest of a line of an address block. The model often finds the town and misses the postcode after it (or
     /// the other way round). When the line above or below it in the same address reaches further, the words that
