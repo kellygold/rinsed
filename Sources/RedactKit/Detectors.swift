@@ -213,11 +213,14 @@ public struct PresetDetector: Detector {
         var hits: [RowHit] = []
         for (kind, v) in profile.substrings where v.count <= row.nrm.count {
             var i = 0
+            let wholeOnly = profile.wholeOnly.contains(String(v)), oneWord = profile.oneWord.contains(String(v))
             while i + v.count <= row.nrm.count {
+                // (the cheap test first: this loop runs for every saved or learned value at every character of every line)
+                guard row.nrm[i] == v[0], row.nrm[i + v.count - 1] == v[v.count - 1] else { i += 1; continue }
                 // A short street line the model found once ("1 May St") is looked for again as whole words only: found
                 // anywhere, it would match inside "31 May STAPLES". Everything else, and every saved detail, may sit
                 // inside a longer word ("ID:600357004", "Address:12 Oak St").
-                let whole = (!profile.wholeOnly.contains(String(v)) && (id != "repeat" || kind != "address" || v.count >= 8))
+                let whole = (!wholeOnly && (id != "repeat" || kind != "address" || v.count >= 8))
                     || ((i == 0 || row.nrmMap[i - 1].w != row.nrmMap[i].w) && (i + v.count == row.nrm.count || row.nrmMap[i + v.count].w != row.nrmMap[i + v.count - 1].w))
                 // A number found once in this document is looked for again only as a number in its own right: it may not
                 // begin or end part-way through a longer run of digits. Otherwise an account number's digits are
@@ -225,7 +228,7 @@ public struct PresetDetector: Detector {
                 let ownNumber = id != "repeat" || !v[0].isNumber && !v[v.count - 1].isNumber
                     || ((i == 0 || row.nrmMap[i - 1].w != row.nrmMap[i].w || !row.nrm[i - 1].isNumber || !v[0].isNumber)
                         && (i + v.count == row.nrm.count || row.nrmMap[i + v.count].w != row.nrmMap[i + v.count - 1].w || !row.nrm[i + v.count].isNumber || !v[v.count - 1].isNumber))
-                let together = !profile.oneWord.contains(String(v)) || row.nrmMap[i].w == row.nrmMap[i + v.count - 1].w
+                let together = !oneWord || row.nrmMap[i].w == row.nrmMap[i + v.count - 1].w
                 if whole, ownNumber, together, row.nrm[i] == v[0], Array(row.nrm[i..<i + v.count]) == v {
                     if let r = row.rect(of: Array(row.nrmMap[i..<i + v.count])) {
                         hits.append(RowHit(rect: r, kind: kind, text: row.written(row.nrmMap[i..<i + v.count])))
