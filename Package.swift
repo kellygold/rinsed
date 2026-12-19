@@ -24,12 +24,13 @@ let package = Package(
         .target(name: "RedactKit"),                                         // engine: no UI, no network, no dependencies
         .target(name: "RedactModels",                                       // on-device model detectors (plug-ins)
                 dependencies: ["RedactKit", .product(name: "onnxruntime", package: "onnxruntime-spm")]),
-        .target(name: "LocalLLM", dependencies: [                           // runs a local MLX model from a folder; no downloader
+        .target(name: "BinaryPatch"),                                       // one file as its difference from another; no dependencies
+        .target(name: "LocalLLM", dependencies: ["BinaryPatch",                           // runs a local MLX model from a folder; no downloader
             .product(name: "MLXLLM", package: "mlx-swift-lm"), .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
             .product(name: "MLXGuidedGeneration", package: "mlx-swift-lm"), .product(name: "Tokenizers", package: "swift-transformers")]),
         .target(name: "ModelFetch"),                                        // the one place that uses the network: optional model download
         .target(name: "RedactAssist", dependencies: ["RedactKit", "LocalLLM"]),   // plain-language adjustments of what is hidden
-        .executableTarget(name: "redact", dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch"]),     // command line + batch scoring
+        .executableTarget(name: "redact", dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch", "BinaryPatch"]),     // command line + batch scoring
         .executableTarget(name: "RedactApp",
                           dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch"] + (appStore ? [] : [.product(name: "Sparkle", package: "Sparkle")]),
                           swiftSettings: appStore ? [.define("RINSED_APPSTORE")] : []),  // the Mac app
@@ -37,5 +38,6 @@ let package = Package(
         .testTarget(name: "RedactKitTests", dependencies: ["RedactKit"]),
         .testTarget(name: "RedactAssistTests", dependencies: ["RedactAssist"]),
         .testTarget(name: "ModelFetchTests", dependencies: ["ModelFetch"]),
+        .testTarget(name: "BinaryPatchTests", dependencies: ["BinaryPatch"]),
     ]
 )

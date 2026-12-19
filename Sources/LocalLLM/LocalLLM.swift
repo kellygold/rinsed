@@ -35,26 +35,20 @@ public actor LocalLLM {
         }
     }
 
-    /// MLX's Metal shaders come prebuilt, and the build made for macOS 15 does not load on macOS 14 ("language version
-    /// 3.2 is incompatible with this OS"). The app carries the macOS 14 build beside it; on macOS 14, and only there,
-    /// MLX is pointed at that one before anything is loaded. On macOS 15 and later nothing changes.
-    private static let shaders: Void = {
-        if #available(macOS 15, *) { return }
-        let places = [Bundle.main.resourceURL?.appendingPathComponent("mlx-swift_Cmlx.bundle/Contents/Resources/macos14.metallib"),
-                      Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("mlx-macos14.metallib")]
-        // (a full path: on macOS 14 a path relative to the app is handed on as written)
-        if let found = places.compactMap({ $0.map { URL(fileURLWithPath: $0.absoluteURL.path) } }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
-            MLX.GPU.metallib = found
-        }
-    }()
-
     /// - Parameter cacheLimitMB: cap on memory MLX keeps for reuse between requests. nil leaves
     ///   MLX's default (large), which is fastest but lets the footprint grow well past the weights.
     public init(folder: URL, cacheLimitMB: Int? = nil) {
         self.folder = folder
-        _ = Self.shaders
-        if let cacheLimitMB { MLX.Memory.cacheLimit = cacheLimitMB * 1_048_576 }
+        if #available(macOS 15, *) {
+            if let cacheLimitMB { MLX.Memory.cacheLimit = cacheLimitMB * 1_048_576 }
+        } else {
+            // macOS 14: nothing of MLX may be used before its shaders for 14 are in place (see Shaders.swift), and that
+            // is left until a model is first loaded.
+            pendingCacheLimitMB = cacheLimitMB
+        }
     }
+    private var pendingCacheLimitMB: Int?
+    private var usedMLX = false
 
     /// Reads the weights into memory. Called on first use if you don't call it yourself.
     @discardableResult
@@ -63,6 +57,11 @@ public actor LocalLLM {
         guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.json").path) else {
             throw Failure.folderMissing(folder)
         }
+        if #unavailable(macOS 15) {
+            try Shaders.ready.get()
+            if let limit = pendingCacheLimitMB { MLX.Memory.cacheLimit = limit * 1_048_576; pendingCacheLimitMB = nil }
+        }
+        usedMLX = true
         // The directory overload takes no Downloader, so there is no code path to the network.
         let loaded = try await LLMModelFactory.shared.loadContainer(
             from: folder, using: LocalTokenizerLoader())
@@ -74,7 +73,7 @@ public actor LocalLLM {
     public func unload() {
         container = nil
         guided = nil
-        MLX.Memory.clearCache()
+        if #available(macOS 15, *) { MLX.Memory.clearCache() } else if usedMLX { MLX.Memory.clearCache() }
     }
 
     /// One system + user turn, thinking off, temperature 0. Returns the model's text.

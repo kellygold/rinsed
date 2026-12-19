@@ -8,9 +8,9 @@ It finds names, addresses, phone numbers, account and ID numbers, shows you ever
 by hand or by typing a request ("don't redact the transactions"), and saves a new PDF in which the hidden areas are
 black pixels with nothing underneath.
 
-Status: 0.8. Apple silicon, macOS 15 or later.
+Status: 0.9. Apple silicon, macOS 14 or later.
 
-**[Download Rinsed 0.8](https://github.com/kellygold/rinsed/releases/download/v0.8/Rinsed-0.8-arm64.dmg)** (signed and notarised disk image), or see [rinsed.app](https://rinsed.app).
+**[Download Rinsed 0.9](https://github.com/kellygold/rinsed/releases/download/v0.9/Rinsed-0.9-arm64.dmg)** (signed and notarised disk image), or see [rinsed.app](https://rinsed.app).
 
 ## What it does
 
@@ -80,7 +80,8 @@ swift run -c release redact in.pdf out.pdf --profile details.json
 | `Sources/RedactKit` | The engine: reading pages, the detail and pattern finders, grouping what they find into items, export, the read-back check, the sealed details store. No UI, no models. |
 | `Sources/RedactModels` | The GLiNER2 detection model on ONNX Runtime, and its tokenizer. |
 | `Sources/RedactAssist` | Turns a typed request into "show or hide these found items". The model only ever chooses among items already found. |
-| `Sources/LocalLLM` | Runs the assistant model with MLX. |
+| `Sources/LocalLLM` | Runs the assistant model with MLX. On macOS 14 it first puts together the shaders that system needs (`Shaders.swift`). |
+| `Sources/BinaryPatch` | One file written as its difference from another, checked by SHA-256. Used for those shaders, so the app carries 4 MB instead of a second 153 MB copy. |
 | `Sources/ModelFetch` | Downloads a model: fixed file list, checksums, staged install. |
 | `Sources/RedactApp` | The SwiftUI app. One file per part of the window (`DocRail`, `PageCanvas`, `PromptBar`, `FoundSidebar`, `SetupSheet`, `DetailsSheet`); `AppState` holds what the window shows, with its work in `AppState+Details`, `+Models`, `+Assistant` and `+Export`; `Doc` is one open document. |
 | `Sources/redact` | The command-line tool. |

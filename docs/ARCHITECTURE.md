@@ -83,6 +83,13 @@ Neither model ships in the app. `ModelFetch` downloads a fixed list of files fro
 folder, checks size and SHA-256 for each, and only then moves the folder into place. It refuses to replace a folder
 it did not create.
 
+The assistant runs on MLX, whose Metal shaders come prebuilt in the app. The build of those shaders for macOS 15
+does not load on macOS 14, and the build for 14 lacks a part MLX uses on 15 and later, so each system gets its own.
+The two files are nearly the same: the app carries the one for macOS 15 and a 4 MB patch (`BinaryPatch`). On macOS 14
+only, the first time the assistant is loaded, `LocalLLM/Shaders.swift` puts the macOS 14 build together in the app's
+support folder and uses it only if its SHA-256 is the one the patch states. That check is repeated before every use.
+No network is involved, and nothing of MLX is touched on macOS 14 before this is done.
+
 ## Updates (`RedactApp/Updates.swift`)
 
 Sparkle, with automatic checks off by default. A check fetches `appcast.xml` from the website. An update installs

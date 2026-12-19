@@ -4,6 +4,7 @@ import RedactKit
 import RedactModels
 import RedactAssist
 import ModelFetch
+import BinaryPatch
 
 func runAsk(_ assistant: Assistant, _ requests: [String], _ found: [Finding], _ contents: [PageContent], json wantJSON: Bool) async {
         do {
@@ -137,6 +138,13 @@ if args.first == "fetch-assistant", args.count >= 2 {  // redact fetch-assistant
         done.signal()
     }
     done.wait()
+} else if args.first == "shader-patch", args.count >= 4 {  // redact shader-patch <old file> <new file> <patch out>   build step: the new file as its difference from the old
+    do {
+        let old = try Data(contentsOf: URL(fileURLWithPath: args[1]), options: .mappedIfSafe), new = try Data(contentsOf: URL(fileURLWithPath: args[2]), options: .mappedIfSafe)
+        let patch = try BinaryPatch.make(from: old, to: new)
+        try patch.write(to: URL(fileURLWithPath: args[3]), options: .atomic)
+        print("patch: \(patch.count) bytes for a file of \(new.count) (checked: applying it gives the file back exactly)")
+    } catch { fputs("shader-patch failed: \(error)\n", stderr); exit(1) }
 } else if args.first == "ask", args.count >= 5 {  // redact ask <pdf> <profile.json> <assistant folder> "<request>" ["<follow-up>" …] [--json] [--outline]
     guard let doc = PDFDocument(url: URL(fileURLWithPath: args[1])) else { exit(1) }
     let compiled = CompiledProfile(loadProfile(args[2]))

@@ -37,8 +37,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Rinsed</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.8</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>0.9</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>SUFeedURL</key><string>https://rinsed.app/appcast.xml</string>
   <key>SUPublicEDKey</key><string>VQM/Q2XD3T///XLhMBFU2GTcLBbsQy602D/51uzsPh8=</string>
   <key>SUEnableAutomaticChecks</key><false/>
@@ -62,8 +62,14 @@ cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # drawn by scrip
 # MLX's Metal shaders, prebuilt (214 MB). Without this the prompt bar fails on first use.
 mkdir -p "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
 cp -c vendor/mlx.metallib "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
-# ...and the same shaders built for macOS 14, which cannot load the ones above. Used on macOS 14 only (see LocalLLM.swift).
-cp -c vendor/mlx-macos14.metallib "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/macos14.metallib"
+# macOS 14 cannot load those shaders, and needs the build made for 14. The two are almost the same file, so the app
+# carries only the difference (about 4 MB, not 153) and puts the macOS 14 build together on a Mac that needs it
+# (see Sources/LocalLLM/Shaders.swift). Making the patch also proves that applying it gives the file back exactly.
+P=vendor/mlx-macos14.patch
+if [ ! -f "$P" ] || [ vendor/mlx.metallib -nt "$P" ] || [ vendor/mlx-macos14.metallib -nt "$P" ]; then
+  "$B/release/redact" shader-patch vendor/mlx.metallib vendor/mlx-macos14.metallib "$P"
+fi
+cp "$P" "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/macos14.patch"
 # Local development only: link the model folders in. A release (RINSED_RELEASE=1) ships none; they are added at set-up.
 if [ -z "${RINSED_RELEASE:-}" ] && [ -z "$MAS" ]; then   # (a sandboxed app cannot follow a link out of itself)
   [ -e models/assistant ] && ln -s "$(cd models/assistant && pwd -P)" "$APP/Contents/Resources/assistant"

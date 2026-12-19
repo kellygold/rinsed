@@ -32,7 +32,7 @@ fetch https://files.pythonhosted.org/packages/28/1a/7c90ef75e831b9cc8ce01b8461d0
       4d1803083d1d04092ebb0fdbc1e204bbc6c4c1ddce3732a2409b33ff3b04e26c "$wheel"
 unzip -q -o "$wheel" 'mlx/lib/mlx.metallib' -d "$stage/wheel"
 cp "$stage/wheel/mlx/lib/mlx.metallib" vendor/mlx.metallib
-# The same shaders built for macOS 14, which refuses the build above. The app carries both and uses this one on 14 only.
+# The same shaders built for macOS 14, which refuses the build above. make_app.sh puts only its difference from that build in the app.
 wheel14=.deps/mlx_metal-0.32.5-py3-none-macosx_14_0_arm64.whl
 fetch https://files.pythonhosted.org/packages/82/9f/de0f97f5f59cef6335c5a22ce9f262da0f1743f70e7ab080286f5fb3bdee/mlx_metal-0.32.5-py3-none-macosx_14_0_arm64.whl \
       c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787 "$wheel14"
