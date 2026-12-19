@@ -162,7 +162,9 @@ public actor Assistant {
         return ["config.json", "tokenizer.json", "model.safetensors"].allSatisfy { fm.fileExists(atPath: url.appendingPathComponent($0).path) }
     }
 
-    public init(folder: URL) { llm = LocalLLM(folder: folder, cacheLimitMB: 0) }
+    /// (The folder is made a full path first. A folder inside the app arrives as a path relative to the app, and on
+    /// macOS 14 the model library then looks for "Contents/Resources/…" from wherever the app was started.)
+    public init(folder: URL) { llm = LocalLLM(folder: folder.absoluteURL.standardizedFileURL, cacheLimitMB: 0) }
 
     /// Loads the weights now, so the first request is not the slow one.
     public func warmUp() async throws { try await llm.load() }
