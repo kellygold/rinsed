@@ -565,4 +565,52 @@ final class ReviewRoundTwoTests: XCTestCase {
         let found = Engine.cityLines([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map(\.text)
         XCTAssertEqual(Set(found), ["Martinchester, DC 29575", "07276 Andrew Village", "Sydney NSW 2000"])
     }
+
+    func testBritishAddressesAndFullerStreetLines() {
+        func line(_ t: String, _ x: CGFloat, _ y: CGFloat, right: Bool = false) -> [Word] {
+            var out: [Word] = [], at = x
+            let parts = t.split(separator: " ").map(String.init)
+            if right { at = x - parts.reduce(CGFloat(0)) { $0 + CGFloat($1.count) * 5 + 3 } + 3 }
+            for part in parts { let width = CGFloat(part.count) * 5; out.append(Word(text: part, rect: CGRect(x: at, y: y, width: width, height: 8))); at += width + 3 }
+            return out
+        }
+        var words: [Word] = line("Unit 12", 54, 700) + line("32/238 Thomas Plains", 54, 688) + line("Lake Gregory QLD 4000", 54, 676)
+        words += line("Hillcrest, 694 Barnett Center", 54, 600) + line("Declanchester", 54, 588) + line("RM3V 4XB", 54, 576)
+        words += line("Level 2, 544 Andrew Valley", 558, 500, right: true) + line("North Calebshire, FM 48299", 558, 488, right: true)
+        words += line("Lives at 405 Johnson Burgs, Port Jeffrey W7 2AB since May", 54, 400)
+        words += line("PO Box 3596", 54, 312) + line("Smithstad, CT 88796", 54, 300)
+        words += line("Model X5 2AB", 54, 200)
+        let found = Set(Engine.cityLines([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map(\.text))
+        XCTAssertEqual(found, ["Unit 12", "32/238 Thomas Plains", "Lake Gregory QLD 4000", "Hillcrest, 694 Barnett Center", "Declanchester", "RM3V 4XB",
+                               "Level 2, 544 Andrew Valley", "North Calebshire, FM 48299", "405 Johnson Burgs, Port Jeffrey W7 2AB", "PO Box 3596", "Smithstad, CT 88796"])
+    }
+
+    func testADateIsADateOfBirthWhenItsLabelSaysSo() {
+        func line(_ t: String, _ x: CGFloat, _ y: CGFloat) -> [Word] {
+            var out: [Word] = [], at = x
+            for part in t.split(separator: " ").map(String.init) { let width = CGFloat(part.count) * 5; out.append(Word(text: part, rect: CGRect(x: at, y: y, width: width, height: 8))); at += width + 3 }
+            return out
+        }
+        var words: [Word] = line("Date of birth: 1994-05-23", 54, 700) + line("Value date: 2026-02-21", 320, 700)
+        words += line("I, Jessica Patton, born on 23 May 1994, say:", 54, 660)
+        words += line("May 23, 1994", 57, 620) + line("Mar 25, 1984", 320, 620) + line("Date of birth", 54, 606) + line("Date of birth", 317, 606)
+        words += line("Signed on 4 March 2026 at Leeds", 54, 560)
+        let found = Set(Engine.bornDates([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map(\.text))
+        XCTAssertEqual(found, ["1994-05-23", "23 May 1994,", "May 23, 1994", "Mar 25, 1984"])
+    }
+
+    func testASavedBirthdayIsFoundHoweverItIsWritten() {
+        let p = profile([(.dateOfBirth, "05/23/1994")])
+        func found(_ words: [String]) -> Bool { !PresetDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 70), 60) }), profile: CompiledProfile(p)).isEmpty }
+        XCTAssertTrue(found(["DOB", "1994-05-23"]))
+        XCTAssertTrue(found(["born", "May", "23,", "1994"]))
+        XCTAssertTrue(found(["born", "23", "May", "1994"]))
+        XCTAssertFalse(found(["due", "May", "23,", "2026"]))
+        XCTAssertFalse(found(["ref", "1994-05-24"]))
+        XCTAssertFalse(found(["wages", "85,199.40", "5.23"]), "the digits of the date across two amounts")
+        XCTAssertFalse(found(["shares", "1,994", "0523"]))
+        func scanned(_ words: [String]) -> Bool { !PresetDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 70), 60) }, source: .ocr), profile: CompiledProfile(p)).isEmpty }
+        XCTAssertFalse(scanned(["wages", "85,199.40", "5.2"]), "nor loosely, on a scan")
+        XCTAssertFalse(scanned(["1,994,000", "23"]))
+    }
 }

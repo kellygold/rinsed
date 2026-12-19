@@ -229,6 +229,9 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                     let chars = Array(rows[r].text)
                     let found = String(chars[range.lo...range.hi])
                     if Self.looksLikeMoney(found) { continue }
+                    // a date written out cleanly is a date, not an ID or an account number
+                    if labels[span.label].kind != "dateOfBirth", Self.numericKinds.contains(labels[span.label].kind),
+                       found.range(of: #"^\d{4}-\d{2}-\d{2}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$"#, options: .regularExpression) != nil { continue }
                     // an ID, account, card, phone number or birth date with no digits in it is a misread (e.g. a bank's name)
                     if Self.numericKinds.contains(labels[span.label].kind), found.filter(\.isNumber).count < 2 { continue }
                     // a date is only a date of birth if the line, or the caption line above it, says so
@@ -239,8 +242,11 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                         // Every row between the heading and this one must hold a date in the same column: on a form,
                         // a date further down the page under some other label is not a date of birth.
                         func inColumn(_ w: Word) -> Bool { w.rect.minX < rect.maxX + 30 && w.rect.maxX > rect.minX - 30 }
-                        var heading = false
+                        var heading = false, below = rect.midY
                         for above in rows[..<r].reversed() {
+                            // (and the rows must follow one another: a date in a line some way under a table is not in it)
+                            guard let y = above.words.first?.rect.midY, abs(y - below) < 2.4 * max(rect.height, 8) else { break }
+                            below = y
                             if above.words.contains(where: { says($0.text.lowercased()) && inColumn($0) }) { heading = true; break }
                             guard above.words.contains(where: { inColumn($0) && $0.text.filter(\.isNumber).count >= 4 && ($0.text.contains("/") || $0.text.contains("-") || $0.text.contains(".")) }) else { break }
                         }

@@ -42,12 +42,16 @@ public struct CompiledProfile: Sendable {
     /// Of those, the ones that only count as whole words: "Unit 1" is not found inside "Unit 100", nor "Unit E"
     /// inside "United".
     var wholeOnly: Set<String> = []
+    /// Values that count only when they sit inside a single word.
+    var oneWord: Set<String> = []
     /// Matched as whole words (name parts, city, ZIP).
     var words: [String: String] = [:]
     var never: Set<String> = []
     var disabledPatterns: Set<String> = []
     /// The user has told the app their name, so any other name can be told apart as someone else's.
     var knowsNames: Bool { words.values.contains("name") }
+
+    static let monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
 
     public init(_ p: Profile) {
         func addWhole(_ v: String) {
@@ -102,6 +106,28 @@ public struct CompiledProfile: Sendable {
                 let nums = v.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
                 if nums.count == 3 {  // also the form without leading zeros
                     addSub("dateOfBirth", "\(nums[0])\(nums[1])\(nums[2])")
+                }
+                // ...and the same day written other ways: 1994-05-23, May 23 1994, 23 May 1994. Where the saved form
+                // does not say which number is the month (03/04/1990), both readings are looked for.
+                if nums.count == 3, nums[2] > 1900, nums[0] >= 1, nums[1] >= 1 {
+                    let (a, b, y) = (nums[0], nums[1], nums[2])
+                    var days: [(m: Int, d: Int)] = []
+                    if a <= 12, b <= 31 { days.append((a, b)) }
+                    if b <= 12, a <= 31, a != b { days.append((b, a)) }
+                    // These are matched as whole words, and the all-digit form inside one word only: as loose digits
+                    // "19721208" would be found across two amounts ("85,197.12 8.4").
+                    func addDate(_ v: String, oneWord: Bool = false) {
+                        substrings.append(("dateOfBirth", Array(v))); wholeOnly.insert(v)
+                        if oneWord { self.oneWord.insert(v) }
+                    }
+                    for (m, d) in days {
+                        addDate(String(format: "%04d%02d%02d", y, m, d), oneWord: true)
+                        let name = Self.monthNames[m - 1]
+                        for mon in [name, String(name.prefix(3))] + (m == 9 ? ["sept"] : []) {
+                            addDate("\(mon)\(d)\(y)"); addDate("\(d)\(mon)\(y)")
+                            if d < 10 { addDate("\(mon)0\(d)\(y)"); addDate("0\(d)\(mon)\(y)") }
+                        }
+                    }
                 }
             case .phone:
                 let digits = v.filter(\.isNumber)
@@ -199,7 +225,8 @@ public struct PresetDetector: Detector {
                 let ownNumber = id != "repeat" || !v[0].isNumber && !v[v.count - 1].isNumber
                     || ((i == 0 || row.nrmMap[i - 1].w != row.nrmMap[i].w || !row.nrm[i - 1].isNumber || !v[0].isNumber)
                         && (i + v.count == row.nrm.count || row.nrmMap[i + v.count].w != row.nrmMap[i + v.count - 1].w || !row.nrm[i + v.count].isNumber || !v[v.count - 1].isNumber))
-                if whole, ownNumber, row.nrm[i] == v[0], Array(row.nrm[i..<i + v.count]) == v {
+                let together = !profile.oneWord.contains(String(v)) || row.nrmMap[i].w == row.nrmMap[i + v.count - 1].w
+                if whole, ownNumber, together, row.nrm[i] == v[0], Array(row.nrm[i..<i + v.count]) == v {
                     if let r = row.rect(of: Array(row.nrmMap[i..<i + v.count])) {
                         hits.append(RowHit(rect: r, kind: kind, text: row.written(row.nrmMap[i..<i + v.count])))
                     }
@@ -266,7 +293,8 @@ extension PresetDetector {
         var hits: [RowHit] = []
         let t = row.nrm
         guard t.count >= 4 else { return [] }
-        for (kind, p) in profile.substrings where p.count >= 6 && p.allSatisfy(\.isNumber) {
+        // (not the forms that count only as whole words: loosely matched, "19721208" is found across two amounts)
+        for (kind, p) in profile.substrings where p.count >= 6 && p.allSatisfy(\.isNumber) && !profile.wholeOnly.contains(String(p)) {
             let k = p.count >= 9 ? 3 : (p.count >= 8 ? 2 : 1)
             let m = p.count, n = t.count
             // Sellers: edit distance of p against every substring of t, remembering where each alignment starts
@@ -321,7 +349,9 @@ public struct PatternDetector: Detector {
     struct Pattern: @unchecked Sendable { let name: String; let kind: String; let regex: NSRegularExpression }
     static let patterns: [Pattern] = [
         ("ssn", "ssn", #"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)"#),
-        ("ssn", "ssn", #"(?<![\w*])[*xX•#]{3}[- ][*xX•#]{2}[- ]\d{4}(?!\d)"#),   // masked: ***-**-7004
+        ("ssn", "ssn", #"(?<![\w*])[*xX•#]{3}[-_ ]{1,2}[*xX•#]{2}[-_ ]{1,2}\d{4}(?!\d)"#),   // masked: ***-**-7004 (a scan reads "***_**-7004")
+        ("ssn", "ssn", #"(?<![A-Za-z0-9])[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![A-Za-z0-9])"#),   // UK National Insurance: QQ 12 34 56 C
+        ("docket", "account", #"(?<![\w:])\d{1,2}:\d{2}-[a-z]{2}-\d{4,6}(?![\w-])"#),             // US court case: 9:25-cv-85421
         ("ein", "taxId", #"(?<!\d)\d{2}-\d{7}(?!\d)"#),
         ("phone", "phone", #"(?<!\d)\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}(?!\d)"#),
         ("email", "email", #"[\w.+-]+@[\w-]+\.[\w.]+"#),
