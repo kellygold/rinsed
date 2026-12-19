@@ -658,7 +658,9 @@ public struct Engine: Sendable {
         return boxes.contains { b in
             guard b.minY <= w.rect.midY, w.rect.midY <= b.maxY else { return false }
             let across = max(0, min(b.maxX, w.rect.maxX) - max(b.minX, w.rect.minX))
-            return across / w.rect.width * CGFloat(w.text.count) >= 2.5
+            // (and at least a third of a long word: "[PAYROLL" read from the word before a box, with the box's
+            // edge as its bracket, reaches a fifth of the way under and is not text showing through)
+            return across / w.rect.width * CGFloat(w.text.count) >= 2.5 && across >= 0.4 * w.rect.width
         }
     }
 }

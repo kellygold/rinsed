@@ -393,6 +393,7 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertTrue(Engine.reads(word("800-339-9249", 211, 51), under: [box]))
         XCTAssertTrue(Engine.reads(word("800-339-9249 or", 211, 63), under: [box]), "a covered number joined to the word after it")
         XCTAssertFalse(Engine.reads(word("write", 274, 19), under: [box]))
+        XCTAssertFalse(Engine.reads(word("[PAYROLL", 166, 64), under: [box]), "the word before the box, reaching a third of the way under it")
         XCTAssertFalse(Engine.reads(word("339", 228, 16), under: [box.offsetBy(dx: 0, dy: 40)]), "a box on another line")
     }
 
