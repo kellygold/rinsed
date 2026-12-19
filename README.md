@@ -10,6 +10,8 @@ black pixels with nothing underneath.
 
 Status: 0.7, the first public version. Apple silicon, macOS 15 or later.
 
+**[Download Rinsed 0.7](https://github.com/kellygold/rinsed/releases/download/v0.7/Rinsed-0.7-arm64.dmg)** (signed and notarised disk image), or see [rinsed.app](https://rinsed.app).
+
 ## What it does
 
 1. **Reads each page three ways**: the PDF's text, its form fields, and the pixels (Apple Vision text recognition),

@@ -11,5 +11,6 @@
   (GLiNER2 PII). An optional on-device assistant (Qwen3 4B) changes the selection from a typed request.
 - Network use: only when the person downloads a model or checks for an update.
 - Limits: no finder is perfect; the exported copy should be reviewed before sharing.
-- Licence: open source, GNU General Public License version 3.
+- Licence: open source, GNU General Public License version 3. Source: https://github.com/kellygold/rinsed
+- Download (version 0.7, Apple silicon, macOS 15 or later): https://github.com/kellygold/rinsed/releases/download/v0.7/Rinsed-0.7-arm64.dmg
 - Made by Burner Tools. Website: https://rinsed.app/
