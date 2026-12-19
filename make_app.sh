@@ -9,7 +9,7 @@ B=${BUILD_PATH:-.build}
 # sandboxed, no updater, no network permission. It has its own build folder, since it links different things.
 MAS=${RINSED_APPSTORE:+1}
 [ -n "$MAS" ] && B=${BUILD_PATH:-.build-appstore}
-[ -f vendor/mlx.metallib ] && [ -d vendor/onnxruntime-spm/onnxruntime.xcframework/macos-arm64 ] || ./scripts/fetch-deps.sh
+[ -f vendor/mlx.metallib ] && [ -f vendor/mlx-macos14.metallib ] && [ -d vendor/onnxruntime-spm/onnxruntime.xcframework/macos-arm64 ] || ./scripts/fetch-deps.sh
 # Test launch options (-doc, -profile, -ask …) are compiled in for local builds only, never for a release.
 # A release also keeps this machine's folder names out of the binary (source paths end up in error messages otherwise).
 if [ -n "${RINSED_RELEASE:-}" ]; then B=${BUILD_PATH:-/private/tmp/rinsed-release-build${MAS:+-appstore}}   # outside the home folder, so no user name lands in the binary
@@ -44,7 +44,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>SUEnableAutomaticChecks</key><false/>
   <key>SUAutomaticallyUpdate</key><false/>
   <key>SUEnableSystemProfiling</key><false/>
-  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeRole</key><string>Viewer</string>
@@ -62,6 +62,8 @@ cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # drawn by scrip
 # MLX's Metal shaders, prebuilt (214 MB). Without this the prompt bar fails on first use.
 mkdir -p "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
 cp -c vendor/mlx.metallib "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+# ...and the same shaders built for macOS 14, which cannot load the ones above. Used on macOS 14 only (see LocalLLM.swift).
+cp -c vendor/mlx-macos14.metallib "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/macos14.metallib"
 # Local development only: link the model folders in. A release (RINSED_RELEASE=1) ships none; they are added at set-up.
 if [ -z "${RINSED_RELEASE:-}" ] && [ -z "$MAS" ]; then   # (a sandboxed app cannot follow a link out of itself)
   [ -e models/assistant ] && ln -s "$(cd models/assistant && pwd -P)" "$APP/Contents/Resources/assistant"

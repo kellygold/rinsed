@@ -8,7 +8,7 @@ let appStore = ProcessInfo.processInfo.environment["RINSED_APPSTORE"] != nil
 
 let package = Package(
     name: "redactor",
-    platforms: [.macOS("15.0")],
+    platforms: [.macOS("14.0")],
     products: [.library(name: "RedactKit", targets: ["RedactKit"])],
     dependencies: [
         .package(path: "vendor/onnxruntime-spm"),

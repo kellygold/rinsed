@@ -10,6 +10,7 @@ models/
 
 # MLX's prebuilt Metal shader library (214 MB, over GitHub's file limit). See make_app.sh for where it comes from.
 vendor/mlx.metallib
+vendor/mlx-macos14.metallib
 
 # fetched by scripts/fetch-deps.sh
 .deps/
