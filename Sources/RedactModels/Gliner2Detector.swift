@@ -74,8 +74,31 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
         let words = t.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
         if t.filter(\.isLetter).count < 2 { return true }
         if !t.contains(where: \.isUppercase) { return true }
-        return !words.isEmpty && words.allSatisfy { roles.contains($0) }
+        if !words.isEmpty, words.allSatisfy({ roles.contains($0) }) { return true }
+        // a company or a fund, which the app leaves visible: "EXXON MOBIL CORP", "Vanguard Total Stock Market ETF", "Procter & Gamble"
+        // nor is a run of checklist items with their bullets: "Coolant • Rear Brake Pads"
+        return !Set(words).isDisjoint(with: companies) || t.contains(where: { "&•*§□☐☑✓".contains($0) })
     }
+    /// "ISHARES CORE S&P 500 ETF", "US TREASURY NOTE 4.25%": mostly words, so the name of a holding, not an account or a card number.
+    static func notANumber(_ t: String, kind: String) -> Bool {
+        guard numericKinds.contains(kind), kind != "dateOfBirth" else { return false }
+        // (a masked number is not words: "XXXX XXXX XXXX 2052")
+        let words = t.split(separator: " ").filter { $0.count >= 3 && $0.allSatisfy(\.isLetter) && Set($0.lowercased()).count > 1 }
+        let digits = t.filter(\.isNumber).count, letters = words.reduce(0) { $0 + $1.count }
+        let wordy = words.count
+        return wordy >= 2 && letters > 2 * digits
+    }
+    /// The printed caption of an address box and nothing else: "City or town, state", "Street address (the Premises)".
+    static func onlyCaptions(_ t: String, kind: String) -> Bool {
+        guard kind == "address", !t.contains(where: \.isNumber) else { return false }
+        let words = t.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        return !words.isEmpty && words.allSatisfy { captions.contains($0) }
+    }
+    static let captions: Set<String> = ["city", "town", "suburb", "state", "province", "country", "county", "zip", "postal", "postcode", "code", "street", "address", "apt",
+        "no", "number", "or", "and", "of", "for", "the", "your", "a", "an", "to", "at", "in", "on", "premises", "property", "residential", "mailing", "home", "location", "foreign"]
+    static let companies: Set<String> = ["corp", "corporation", "inc", "incorporated", "llc", "ltd", "limited", "pty", "plc", "etf", "fund", "funds", "trust", "bank", "company",
+        "holdings", "index", "treasury", "dividend", "dividends", "equity", "total", "shares", "ishares", "portfolio", "securities", "markets", "airlines", "airways", "hotel",
+        "pharmacy", "hospital", "clinic", "university", "insurance", "services", "associates", "partners"]
     static let roles: Set<String> = ["the", "a", "an", "of", "and", "or", "landlord", "landlords", "tenant", "tenants", "agent", "occupant", "occupants", "patient", "hospital",
         "lessor", "lessee", "buyer", "seller", "vendor", "purchaser", "borrower", "lender", "employer", "employee", "client", "customer", "applicant", "guarantor", "insured",
         "insurer", "plaintiff", "defendant", "claimant", "respondent", "provider", "doctor", "physician", "nurse", "member", "owner", "party", "parties", "company", "language",
@@ -241,7 +264,8 @@ public final class Gliner2Detector: PageDetector, @unchecked Sendable {
                     let chars = Array(rows[r].text)
                     let found = String(chars[range.lo...range.hi])
                     if Self.looksLikeMoney(found) { continue }
-                    if Self.notAName(found, kind: labels[span.label].kind) { continue }
+                    if Self.notAName(found, kind: labels[span.label].kind) || Self.notANumber(found, kind: labels[span.label].kind)
+                        || Self.onlyCaptions(found, kind: labels[span.label].kind) { continue }
                     // a date written out cleanly is a date, not an ID or an account number
                     if labels[span.label].kind != "dateOfBirth", Self.numericKinds.contains(labels[span.label].kind),
                        found.range(of: #"^\d{4}-\d{2}-\d{2}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$"#, options: .regularExpression) != nil { continue }

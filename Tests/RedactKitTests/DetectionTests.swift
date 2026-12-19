@@ -580,9 +580,11 @@ final class ReviewRoundTwoTests: XCTestCase {
         words += line("Lives at 405 Johnson Burgs, Port Jeffrey W7 2AB since May", 54, 400)
         words += line("PO Box 3596", 54, 312) + line("Smithstad, CT 88796", 54, 300)
         words += line("Model X5 2AB", 54, 200)
+        words += line("RESIDENTIAL ADDRESS", 300, 124) + line("77 Pine Rd", 300, 112) + line("Austin, TX 78701", 300, 100)
         let found = Set(Engine.cityLines([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map(\.text))
         XCTAssertEqual(found, ["Unit 12", "32/238 Thomas Plains", "Lake Gregory QLD 4000", "Hillcrest, 694 Barnett Center", "Declanchester", "RM3V 4XB",
-                               "Level 2, 544 Andrew Valley", "North Calebshire, FM 48299", "405 Johnson Burgs, Port Jeffrey W7 2AB", "PO Box 3596", "Smithstad, CT 88796"])
+                               "Level 2, 544 Andrew Valley", "North Calebshire, FM 48299", "405 Johnson Burgs, Port Jeffrey W7 2AB", "PO Box 3596", "Smithstad, CT 88796",
+                               "77 Pine Rd", "Austin, TX 78701"])
     }
 
     func testADateIsADateOfBirthWhenItsLabelSaysSo() {
@@ -625,11 +627,15 @@ final class ReviewRoundTwoTests: XCTestCase {
             return Finding(Part(rect: words.reduce(CGRect.null) { $0.union($1.rect) }, kind: kind, text: text, covers: text, detector: "model", line: text), page: 0)
         }
         let patient = line("Patient: Marsh, Jordan Taylor (M)", 54, 700)
-        let letter = line("MR JORDAN MARSH", 54, 612) + line("12 Oak St", 54, 600)
+        let letter = line("MR JORDAN MARSH", 54, 612) + line("12 Oak St", 54, 600) + line("Ref MARSH 1234567", 54, 560)
         let clinic = line("Rose Medical Center", 300, 612) + line("4567 E 9th Ave", 300, 600)
         let pieces = [piece(Array(patient[2...3]), "name"), piece(Array(letter[3...5]), "address"), piece(Array(clinic[3...6]), "address")]
         let found = Set(Engine.nameParts(pieces, in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: patient + letter + clinic])).map(\.text))
-        XCTAssertEqual(found, ["Marsh,", "JORDAN MARSH"])
+        XCTAssertEqual(found, ["Marsh,", "JORDAN MARSH", "MARSH"])   // and the surname again where it stands alone, below
+        let record = line("Patient: MARSH, MR JORDAN (01.02.1990)", 54, 500) + line("Results for Jordan Marsh Exam", 54, 480) + line("coordination of Marsh's care", 54, 460)
+            + line("Name: Rose Medical Center", 54, 440) + line("the marsh birds", 54, 420) + line("Name: Phone Number", 54, 400) + line("Jordan Emergency", 300, 400)
+        let more = Engine.nameParts([piece([record[7]], "name")], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: record])).map(\.text)
+        XCTAssertEqual(more.sorted(), ["JORDAN", "Jordan", "MARSH,", "Marsh", "Marsh's"])   // not "Emergency", "Phone Number" or "Rose Medical Center"
         // a state on its own places nobody; with the rest of an address it stays hidden
         var all = [piece(line("CA", 400, 300), "address"), piece(line("NSW", 54, 200), "address"), piece(line("12 Oak St Manly", 54, 212), "address")]
         Engine.dropLoneRegions(&all)
@@ -644,8 +650,21 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertEqual(kinds(["Mobile", "0412", "345", "678"]), ["phone"])
         XCTAssertEqual(kinds(["Call", "+61", "412", "345", "678"]), ["phone"])
         XCTAssertEqual(kinds(["Total", "10412345678"]), [])
+        XCTAssertEqual(kinds(["Ph", "(303)555-0142"]), ["phone"])
         XCTAssertEqual(kinds(["NI", "QQ", "12", "34", "56", "C"]), ["ssn"])
         XCTAssertEqual(kinds(["SSN", "***_**-8670"]), ["ssn"])
         XCTAssertEqual(kinds(["Case", "9:25-cv-85421"]), ["account"])
+    }
+
+    func testOnlyAnInitialOrAStateRidesAlongWithASavedDetail() {
+        let p = profile([(.name, "Jessica Patton"), (.address, "802 Butler Shoal, Donnahaven, MN 34679"), (.dateOfBirth, "03/04/1990")])
+        func hidden(_ words: [String]) -> [String] {
+            PresetDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 40), 36) }), profile: CompiledProfile(p)).map(\.text)
+        }
+        XCTAssertFalse(hidden(["name", "of", "Jessica", "Patton", "to", "pay"]).contains { ["of", "to"].contains($0) })
+        XCTAssertTrue(hidden(["Jessica", "L.", "Patton"]).contains("L."))
+        XCTAssertFalse(hidden(["SWORN", "at", "Donnahaven", "on", "Monday"]).contains { ["at", "on"].contains($0) })
+        XCTAssertTrue(hidden(["Donnahaven,", "MN", "34679"]).contains("MN"))
+        XCTAssertFalse(hidden(["born", "03/04/1990", "as", "stated"]).contains("as"))
     }
 }

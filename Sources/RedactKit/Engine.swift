@@ -53,16 +53,16 @@ public struct Engine: Sendable {
     }
 
     /// The same, with the text recognition supplied by the caller (see `ReadAhead`, which does it in parallel).
-    func read(_ page: PDFPage, index: Int, recognised: (CGSize) -> [Word]?) -> PageContent {
+    func read(_ page: PDFPage, index: Int, recognised: (CGSize) -> PageReader.Seen?) -> PageContent {
         let geometry = Geometry(page)
         let visible = CGRect(origin: .zero, size: geometry.size)
         func placed(_ words: [Word]) -> [Word] {
             words.compactMap { var w = $0; w.rect = geometry.display(w.rect); return w.rect.intersects(visible) ? w : nil }
         }
         var words: [TextSource: [Word]] = [.textLayer: placed(PageReader.textLayer(page)), .formFields: placed(PageReader.formFields(page))]
-        var complete = true
+        var complete = true, turn = 0
         if useOCR {
-            if let read = recognised(geometry.size) { words[.ocr] = read } else { complete = false }
+            if let read = recognised(geometry.size) { words[.ocr] = read.words; turn = read.turn } else { complete = false }
         }
         // Some PDFs carry text with no spaces in it: a whole line comes back as one word ("ITWASRESOLVEDtoallot125,000"),
         // and anything found inside it would black out the line. Where the page as recognised from its picture shows
@@ -76,10 +76,27 @@ public struct Engine: Sendable {
         }
         var content = PageContent(index: index, size: geometry.size, words: words)
         content.complete = complete
+        // (a scanner's own text layer lies the same way as the picture it was read from)
+        content.turn = turn
         return content
     }
 
     public func detect(_ content: PageContent, profile: CompiledProfile) throws -> [Finding] {
+        // A scan fed sideways or upside down is searched as it reads, stood upright, and what is found is put back
+        // where it lies on the page.
+        if content.turn != 0 {
+            let turn = content.turn, size = content.size
+            var upright = content
+            upright.turn = 0
+            if turn % 2 == 1 { upright.size = CGSize(width: size.height, height: size.width) }
+            upright.words = content.words.mapValues { $0.map { var w = $0; w.rect = PageContent.toUpright(w.rect, turn: turn, pageSize: size); return w } }
+            return try detect(upright, profile: profile).map { found in
+                var f = found
+                f.rect = PageContent.toPage(f.rect, turn: turn, pageSize: size)
+                f.parts = f.parts.map { var p = $0; p.rect = PageContent.toPage(p.rect, turn: turn, pageSize: size); return p }
+                return f
+            }
+        }
         // Every finder's results are kept exactly as found, one part each. Nothing is merged here.
         var out: [Finding] = []
         func finish(_ row: Row, _ found: [(hit: RowHit, det: String)]) {
@@ -314,7 +331,8 @@ public struct Engine: Sendable {
                         // the first line up must be the street, with its number; above it only a unit or a house name
                         // (on a form, a caption line can sit between the street and the town: it is stepped over)
                         if !street, !(numbered && run.count >= 2) { continue }
-                        guard !street || (run.count <= 3 && (numbered || run.count <= 2) && !sameLine) else { break }
+                        // (above the street, only a line with a number of its own: "Unit 12", not the caption "RESIDENTIAL ADDRESS")
+                        guard !street || (run.count <= 3 && numbered && !sameLine) else { break }
                         lines.append((run, above)); below = above[0].rect.midY
                         if street || run.count > 3 && !run[0].text.hasSuffix(",") { street = true; break }
                         street = true
@@ -396,16 +414,40 @@ public struct Engine: Sendable {
             let rect = run.reduce(CGRect.null) { $0.union($1.rect) }, text = run.map(\.text).joined(separator: " ")
             found.append(Finding(Part(rect: rect.insetBy(dx: -1, dy: -1), kind: "name", text: text, covers: text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
         }
+        var learned: Set<String> = []
+        func bare(_ w: Word) -> String {
+            var t = w.text.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".,;:()"))
+            if t.hasSuffix("'s") || t.hasSuffix("’s") { t.removeLast(2) }
+            return t
+        }
+        func learn(_ w: Word) { if bare(w).count >= 3 { learned.insert(bare(w)) } }
         for source in [TextSource.textLayer, .formFields, .ocr] {
             let rows = content.rows(source)
+            // the name after its label: "Patient: MARSH, JORDAN", "Patient Name: Marsh, Mr Jordan T"
+            for row in rows {
+                for i in row.indices where row[i].text.hasSuffix(":") {
+                    let label = (i > 0 ? row[i - 1].text + " " : "") + row[i].text
+                    guard label.range(of: #"^(patient|patient name|name|client|member|insured|subscriber|guarantor):$|\b(patient|client|member|full|legal) name:$"#,
+                                      options: [.regularExpression, .caseInsensitive]) != nil else { continue }
+                    // written surname first, with its comma ("MARSH, JORDAN"): otherwise what follows a label is as often
+                    // another caption ("Name: Phone Number") as a name
+                    guard i + 2 < row.count, row[i + 1].text.hasSuffix(","), row[i + 1].text.count >= 3 else { continue }
+                    var run: [Word] = [], j = i + 1
+                    while j < row.count, run.count < 4, matches(nameWord, row[j].text.replacingOccurrences(of: ",", with: "")), !notNames.contains(bare(row[j])),
+                          row[j].rect.minX - row[j - 1].rect.maxX < 1.6 * row[i].rect.height { run.append(row[j]); j += 1 }
+                    guard run.count >= 2 else { continue }
+                    for w in run where !taken(w.rect) && bare(w).count >= 2 && !["mr", "mrs", "ms", "miss", "dr"].contains(bare(w)) { add([w], row); learn(w) }
+                }
+            }
             for (r, row) in rows.enumerated() {
                 for p in pieces where p.page == content.index {
                     guard let first = row.firstIndex(where: { p.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }) else { continue }
                     let h = row[first].rect.height
                     if p.kind.lowercased().hasSuffix("name") {
-                        guard first > 0 else { continue }
-                        let w = row[first - 1]
-                        if w.text.hasSuffix(","), w.text.count >= 3, matches(placeWord, w.text), row[first].rect.minX - w.rect.maxX < 1.2 * h, !taken(w.rect) { add([w], row) }
+                        if first > 0 {
+                            let w = row[first - 1]
+                            if w.text.hasSuffix(","), w.text.count >= 3, matches(placeWord, w.text), row[first].rect.minX - w.rect.maxX < 1.2 * h, !taken(w.rect) { add([w], row); learn(w) }
+                        }
                     } else if p.kind == "address", r > 0, row[first].text.first?.isNumber == true || units.contains(row[first].text.lowercased()) {
                         // the line above the street, starting at the same left edge: two to four capitalised words and nothing else
                         let above = rows[r - 1]
@@ -417,9 +459,16 @@ public struct Engine: Sendable {
                         if let t = run.first?.text.lowercased().trimmingCharacters(in: .punctuationCharacters), ["mr", "mrs", "ms", "miss", "dr", "mx"].contains(t) { run.removeFirst() }
                         guard (2...4).contains(run.count), run.allSatisfy({ matches(nameWord, $0.text) && !notNames.contains($0.text.lowercased()) }),
                               !run.contains(where: { taken($0.rect) }) else { continue }
-                        add(run, above)
+                        add(run, above); run.forEach(learn)
                     }
                 }
+            }
+        }
+        // a name learned this way is hidden wherever else it stands on the page, capitalised: "MARSH 1234567", "Marsh's"
+        guard !learned.isEmpty else { return found }
+        for source in [TextSource.textLayer, .formFields, .ocr] {
+            for row in content.rows(source) {
+                for w in row where learned.contains(bare(w)) && w.text.first?.isUppercase == true && !taken(w.rect) { add([w], row) }
             }
         }
         return found
@@ -445,7 +494,7 @@ public struct Engine: Sendable {
         return !parts.isEmpty && parts.allSatisfy { $0.count <= 2 || regions.contains($0) }
     }
     static let regions: Set<String> = ["usa", "united states", "australia", "state", "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware",
-        "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota",
+        "u.s", "u.s.", "u.s.a", "uk", "u.k", "united kingdom", "england", "scotland", "wales", "canada", "new zealand", "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota",
         "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma",
         "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin",
         "wyoming", "new south wales", "nsw", "victoria", "vic", "queensland", "qld", "tasmania", "tas", "south australia", "western australia", "northern territory", "act"]
@@ -455,7 +504,9 @@ public struct Engine: Sendable {
     private static let notNames: Set<String> = ["medical", "center", "centre", "hospital", "clinic", "pharmacy", "health", "healthcare", "services", "service", "group", "department",
         "office", "university", "imaging", "company", "co", "corp", "inc", "llc", "ltd", "pty", "bank", "the", "of", "and", "for", "to", "attn", "po", "box", "level", "unit", "suite",
         "billing", "address", "mailing", "street", "home", "property", "premises", "remit", "payment", "payments", "customer", "account", "statement", "return", "ship", "bill",
-        "city", "council", "insurance", "agency", "associates", "partners", "school", "college", "church", "store", "shop", "labs", "laboratory", "physicians", "surgery", "care"]
+        "insured", "location", "contact", "present", "residential", "beneficiary", "holder", "details", "name", "date", "total", "invoice", "notice", "private",
+        "phone", "number", "time", "status", "type", "lab", "dob", "sex", "gender", "age", "mrn", "id", "room", "unit", "visit", "admit", "discharge",
+        "confidential", "personal", "tax", "summary", "information", "important", "dear", "from", "sender", "recipient", "delivery", "postal", "city", "council", "insurance", "agency", "associates", "partners", "school", "college", "church", "store", "shop", "labs", "laboratory", "physicians", "surgery", "care"]
     private static let initial = try! NSRegularExpression(pattern: #"^[A-Z]\.?$"#)
     private static let strayDigits = try! NSRegularExpression(pattern: #"^[|\[\]]?\d{1,3}[|\]]?$"#)
     private static let strayPrefix = try! NSRegularExpression(pattern: #"^[A-Z]{2}$"#)
@@ -569,7 +620,7 @@ public struct Engine: Sendable {
         "passport n", "record locator", "loan ", "brokerage ", "routing n",
         "case n", "claim n", "matter", "commission n", "bar n", "report n", "emp. id", "emp id", "investor id", "investor n", "mrn", "member:", "provider n", "specimen",
         "document n", "licence", "license", "passport", "nmls", "swift", "bic", "iban", "bsb", "sort code", "abn", "acn", "ein", "vat reg", "tax id", "tin (",
-        "account to", "account /", "account no", "ref ", "ref.", "reference:", "no. "]
+        "account to", "account /", "account no"]
 
     /// A short line sandwiched inside an address: "Apt 13A" or "#18" on a line of its own between a street and a
     /// town that were both found. No finder recognises a unit number by itself, but a line that starts at the same
@@ -782,7 +833,7 @@ public struct Engine: Sendable {
     /// thread (PDFKit is not asked to do two things at once); only the recognition of the drawn images overlaps.
     public final class ReadAhead: @unchecked Sendable {
         private let engine: Engine, doc: PDFDocument, ahead: Int
-        private var started: [Int: Task<[Word]?, Never>] = [:]
+        private var started: [Int: Task<PageReader.Seen?, Never>] = [:]
         public init(_ engine: Engine, _ doc: PDFDocument, ahead: Int = 3) { self.engine = engine; self.doc = doc; self.ahead = ahead }
 
         /// Page `i`, or nil if it does not exist. Call for 0, 1, 2 … in order, from one task.
@@ -807,7 +858,7 @@ public struct Engine: Sendable {
         for from in stride(from: 0, to: doc.pageCount, by: 4) {
             let group = Array(from..<min(doc.pageCount, from + 4))
             let drawn = group.map { i in doc.page(at: i).map { ($0, Geometry($0).size, Self.render($0, scale: ocrScale)) } }
-            var words = [[Word]?](repeating: nil, count: group.count)
+            var words = [PageReader.Seen?](repeating: nil, count: group.count)
             words.withUnsafeMutableBufferPointer { out in
                 let slots = UncheckedSlots(out)
                 DispatchQueue.concurrentPerform(iterations: group.count) { k in
