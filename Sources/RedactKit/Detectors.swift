@@ -259,6 +259,9 @@ extension PresetDetector {
     /// OCR drops and garbles digits, especially one-per-box fields on scanned forms ("7| 63 8| 7 |3").
     /// For the user's own numbers, accept a near match: a stretch of the row within a few edits of the
     /// number that also shares at least three consecutive digits with it.
+    private static let cleanDate = #"^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[.,;:)]?$"#
+    private static let cleanAmount = #"^[($-]*\d{1,3}(,\d{3})*\.\d{2}\)?[.,;:)]?$"#
+
     func fuzzyNumbers(_ row: Row, _ profile: CompiledProfile) -> [RowHit] {
         var hits: [RowHit] = []
         let t = row.nrm
@@ -285,6 +288,15 @@ extension PresetDetector {
                 let a = prevStart[j]
                 guard j - a >= 4, !taken.contains(where: { $0.overlaps(a..<j) }) else { continue }
                 let window = Array(t[a..<j])
+                // A date or an amount that is printed cleanly is itself, not a misreading of something saved: only a
+                // date one digit away from a saved date of birth is still taken.
+                let clean = Set(row.nrmMap[a..<j].map(\.w)).map { row.words[$0].text }
+                if clean.contains(where: { $0.range(of: Self.cleanAmount, options: .regularExpression) != nil }) { continue }
+                if clean.contains(where: { $0.range(of: Self.cleanDate, options: .regularExpression) != nil }) {
+                    // (and it must be the whole printed date: "14/02/92" is not found inside "02/14/2027")
+                    let printed = clean.reduce(0) { $0 + $1.filter(\.isNumber).count }
+                    guard kind == "dateOfBirth", prev[j] <= 1, row.nrm[a..<j].filter(\.isNumber).count == printed else { continue }
+                }
                 guard window.filter(\.isNumber).count * 5 >= window.count * 4, sharesRun(window, p, 3),
                       var r = row.rect(of: Array(row.nrmMap[a..<j])) else { continue }
                 let pitch = r.width / CGFloat(window.count)

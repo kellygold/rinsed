@@ -118,6 +118,7 @@ public struct Engine: Sendable {
         var pieces = Self.distinct(out)
         Self.streets(&pieces, in: content)
         pieces += Self.tails(pieces, in: content)
+        pieces += Self.strays(pieces, in: content)
         pieces += Self.linesBetween(pieces, in: content)
         pieces += Self.lineEnds(pieces, in: content)
         pieces += Self.wraps(pieces, in: content)
@@ -192,6 +193,50 @@ public struct Engine: Sendable {
         return found
     }
 
+    /// The digit a model left off the end of a number printed in boxes: it found "8053880 3" and the "1" in the first
+    /// box still shows. A found number takes the lone digits (up to three) that sit hard against either end of it,
+    /// and a National Insurance number takes the letters at its ends ("QQ 67 45 29 A").
+    static func strays(_ pieces: [Finding], in content: PageContent) -> [Finding] {
+        var found: [Finding] = []
+        for p in pieces where ["ssn", "account", "pin", "name"].contains(p.kind) && !["presets", "manual", "caption"].contains(p.detector) {
+            let insurance = p.kind == "ssn" && p.text.range(of: #"\d\d ?\d\d ?\d\d$"#, options: .regularExpression) != nil
+            search: for source in [TextSource.textLayer, .formFields, .ocr] {
+                for row in content.rows(source) {
+                    let inside = row.indices.filter { p.rect.contains(CGPoint(x: row[$0].rect.midX, y: row[$0].rect.midY)) }
+                    guard let first = inside.first, let last = inside.last else { continue }
+                    func joins(_ w: Word, _ next: Word, before: Bool) -> Bool {
+                        guard (before ? next.rect.minX - w.rect.maxX : w.rect.minX - next.rect.maxX) < 1.3 * p.rect.height else { return false }
+                        if matches(strayDigits, w.text) { return true }
+                        return insurance && matches(before ? strayPrefix : straySuffix, w.text)
+                    }
+                    var run: [Word] = []
+                    if p.kind == "name" {
+                        // the middle initial after a first name: "Elizabeth L", with the last name in the next box
+                        if last + 1 < row.count, matches(initial, row[last + 1].text), row[last + 1].rect.minX - row[last].rect.maxX < 0.8 * p.rect.height,
+                           !(pieces + found).contains(where: { $0.rect.intersection(row[last + 1].rect).area > 0.5 * row[last + 1].rect.area }) {
+                            let w = row[last + 1]
+                            found.append(Finding(Part(rect: w.rect.insetBy(dx: -1, dy: -1), kind: "name", text: w.text, covers: w.text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+                        }
+                        break search
+                    }
+                    var i = first - 1
+                    while i >= 0, run.count < 2, joins(row[i], row[i + 1], before: true) { run.append(row[i]); i -= 1 }
+                    var j = last + 1, after = 0
+                    while j < row.count, after < 2, joins(row[j], row[j - 1], before: false) { run.append(row[j]); j += 1; after += 1 }
+                    for w in run where !(pieces + found).contains(where: { $0.rect.intersection(w.rect).area > 0.5 * w.rect.area }) {
+                        found.append(Finding(Part(rect: w.rect.insetBy(dx: -1, dy: -1), kind: p.kind, text: w.text, covers: w.text, detector: "between", line: row.map(\.text).joined(separator: " ")), page: content.index))
+                    }
+                    break search
+                }
+            }
+        }
+        return found
+    }
+    private static let initial = try! NSRegularExpression(pattern: #"^[A-Z]\.?$"#)
+    private static let strayDigits = try! NSRegularExpression(pattern: #"^[|\[\]]?\d{1,3}[|\]]?$"#)
+    private static let strayPrefix = try! NSRegularExpression(pattern: #"^[A-Z]{2}$"#)
+    private static let straySuffix = try! NSRegularExpression(pattern: #"^[A-D][.,;]?$"#)
+
     /// A number that its label says is personal: the value printed beside or under "Account number", "Social security
     /// number", "Booking reference", "Identity Protection PIN" and the like. No finder knows a bare "E112524" or
     /// "3H99PS" by its shape, and on a form the label is printed text while the value is typed into a box under it,
@@ -201,32 +246,62 @@ public struct Engine: Sendable {
         let typed = content.rows(.textLayer)
         let printed = typed.isEmpty ? content.rows(.ocr) : typed
         var out: [Finding] = []
-        for source in [TextSource.textLayer, .formFields, .ocr] {
+        // (filled-in fields first: a field sits right under its label, and nothing else should claim that label)
+        for source in [TextSource.formFields, .textLayer, .ocr] {
             for words in content.rows(source) {
-                for (wi, w) in words.enumerated() {
-                    let n = normalized(w.text), digits = n.filter(\.isNumber).count
-                    guard n.count >= 5, n.count <= 20, digits >= 2, matches(idLike, w.text), !matches(amountOrDate, w.text) else { continue }
-                    guard !(pieces + out).contains(where: { $0.page == content.index && $0.rect.intersects(w.rect.insetBy(dx: 1, dy: 1)) }) else { continue }
-                    let beside = words[..<wi].suffix(5).map(\.text).joined(separator: " ")
-                    // the nearest printed line above, and the part of it over this value
-                    let above = printed.filter { $0[0].rect.midY > w.rect.maxY && $0[0].rect.midY - w.rect.maxY < 2.6 * w.rect.height + 8 }
-                        .min { $0[0].rect.midY < $1[0].rect.midY }?
-                        .filter { $0.rect.maxX > w.rect.minX - 40 && $0.rect.minX < w.rect.maxX + 40 }.map(\.text).joined(separator: " ") ?? ""
-                    let label = (above + " | " + beside).lowercased()
-                    func says(_ cues: [String]) -> Bool { cues.contains { label.contains($0) } }
-                    let allDigits = digits == n.count
+                // What a label could be naming: first each run of digits printed one group per box ("6 0 0 3 5 7 0 0 4",
+                // "600 35 7004", or the pieces text recognition makes of them), then each single word.
+                var candidates: [(range: Range<Int>, run: Bool)] = []
+                var i = 0
+                while i < words.count {
+                    var j = i
+                    // (the boxes of a scanned form can be wide apart, and a dash is printed between the groups of an SSN)
+                    while j < words.count, matches(boxDigits, words[j].text) || (j > i && j + 1 < words.count && ["-", "–", "—"].contains(words[j].text) && matches(boxDigits, words[j + 1].text)),
+                          j == i || words[j].rect.minX - words[j - 1].rect.maxX < max(2.5 * max(words[j].rect.height, words[j - 1].rect.height), 26) { j += 1 }
+                    if j - i >= 2 { candidates.append((i..<j, true)); i = j } else { i += 1 }
+                }
+                candidates += words.indices.map { ($0..<$0 + 1, false) }
+                for (range, run) in candidates {
+                    let group = Array(words[range])
+                    let text = group.map(\.text).joined(separator: " ")
+                    let rect = group.reduce(CGRect.null) { $0.union($1.rect) }
+                    let n = normalized(text), digits = n.filter(\.isNumber).count
+                    // (several nine-digit numbers side by side, as in a table of dependents, read as one long run)
+                    if run { guard (4...17).contains(digits) || (digits % 9 == 0 && digits <= 36) else { continue } }
+                    else { guard n.count >= 5, n.count <= 20, digits >= 2, matches(idLike, text), !matches(amountOrDate, text) else { continue } }
+                    guard !(pieces + out).contains(where: { $0.page == content.index && $0.rect.intersection(rect).area > 0.2 * min($0.rect.area, rect.area) }) else { continue }
+                    // the name of the form itself: "Form 1099-INT", "Schedule K-1"
+                    if !run, range.lowerBound > 0, ["form", "schedule", "forms"].contains(words[range.lowerBound - 1].text.lowercased()) { continue }
+                    let beside = words[..<range.lowerBound].suffix(7).map(\.text).joined(separator: " ")
+                    // the printed lines just above, and the part of each that is over this value
+                    // (a form box is taller than its text and often has its label printed inside its top edge, so "above"
+                    // is measured from the middle of the value, not from the top of its box)
+                    let lift = 0.6 * min(rect.height, 12)
+                    let above = printed.filter { $0[0].rect.midY > rect.midY + lift && $0[0].rect.midY - rect.maxY < 2.6 * min(rect.height, 12) + 8 }
+                        .map { $0.filter { $0.rect.maxX > rect.minX - 40 && $0.rect.minX < rect.maxX + 40 } }.filter { !$0.isEmpty }
+                        .sorted { $0[0].rect.midY < $1[0].rect.midY }.prefix(3)
+                        .map { $0.map(\.text).joined(separator: " ") }.joined(separator: " | ")
+                    let label = (above + " | " + beside).lowercased(), tight = label.replacingOccurrences(of: " ", with: "")
+                    func says(_ cues: [String]) -> Bool { cues.contains { label.contains($0) || tight.contains($0.replacingOccurrences(of: " ", with: "")) } }
+                    let allDigits = digits == n.count || run
+                    // (a run read from boxes may have lost a digit or two to the box lines)
                     let kind: String
-                    if allDigits, n.count == 9, says(["social security", "ssn", "taxpayer identification", "taxpayer id"]) { kind = "ssn" }
-                    else if allDigits, n.count == 6, says(["identity protection", "ip pin"]) { kind = "pin" }
+                    if allDigits, run ? ((7...9).contains(digits) || (digits > 17 && beside.lowercased().contains("ssn"))) : digits == 9,
+                       says(["social security", "ssn", "taxpayer identification", "taxpayer id"]) { kind = "ssn" }
+                    else if digits > 17 { continue }
+                    else if allDigits, run ? (4...6).contains(digits) : digits == 6,
+                            says(["identity protection", "ip pin"]) || label.range(of: #"\bpin\b"#, options: .regularExpression) != nil { kind = "pin" }
                     else if digits >= 4 || (n.count <= 10 && digits >= 2), says(accountCues) { kind = "account" }
                     else { continue }
-                    out.append(Finding(Part(rect: w.rect.insetBy(dx: -1, dy: -1), kind: kind, text: w.text, covers: w.text, detector: "caption",
+                    out.append(Finding(Part(rect: rect.insetBy(dx: -1, dy: -1), kind: kind, text: text, covers: text, detector: "caption",
                                             line: words.map(\.text).joined(separator: " ")), page: content.index))
                 }
             }
         }
         return out
     }
+    /// One box's worth of a number printed in boxes: digits, perhaps with a stroke of the box read as "|" or "$".
+    private static let boxDigits = try! NSRegularExpression(pattern: #"^[|$\[\]]?\d{1,9}[|\]]?$"#)
     /// A reference written as one run of capitals and digits: "E112524", "Z25-303770", "CA/25651-9", "3H99PS".
     private static let idLike = try! NSRegularExpression(pattern: #"^[A-Z0-9][A-Z0-9/-]{3,}[A-Z0-9][.,;:)]?$"#)
     private static let amountOrDate = try! NSRegularExpression(pattern: #"^[($-]*\d{1,3}([,.]\d{3})*([.,]\d{2})?\)?%?[.,;:)]?$|^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[.,;:)]?$|^(19|20)\d{2}[.,;:)]?$"#)

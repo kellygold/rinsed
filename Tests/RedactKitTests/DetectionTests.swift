@@ -492,4 +492,60 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertEqual(Finding.named([loose, exact]).map(\.text), ["600-35-7004"])
         XCTAssertEqual(Finding.named([exact, loose]).map(\.text), ["600-35-7004"])
     }
+
+    func testDigitsPrintedOnePerBoxAreFoundByTheirLabel() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat = 40) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 9)) }
+        func boxes(_ s: String, _ x: CGFloat, _ y: CGFloat) -> [Word] { s.split(separator: " ").enumerated().map { w(String($1), x + CGFloat($0) * 12, y, CGFloat($1.count) * 5) } }
+        let words = [w("Your", 472, 702, 15), w("social", 489, 702, 20), w("security", 511, 702, 26), w("number", 539, 702, 26), w("Elizabeth", 38, 690)] + boxes("6 0 0 3 5 7 0 0 4", 472, 690)
+            + [w("35b", 91, 240, 14), w("Routing", 115, 240, 28), w("number", 145, 240, 27)] + boxes("1 7 6 3 0 8 7 3 3", 185, 240)
+            + [w("Accountant", 312, 100), w("PIN,", 421, 100, 13), w("enter", 436, 100, 15), w("it", 453, 100, 4), w("here", 458, 100, 14), w("(see", 473, 100, 13), w("inst.)", 487, 100, 15)] + boxes("2 4 9 |8 4 2", 507, 100)
+            + [w("Social", 421, 427, 21), w("security", 444, 427, 26), w("number", 472, 427, 26), w("for", 385, 414, 10), w("a", 397, 414, 4)] + boxes("600 35 7004", 430, 400)
+            + [w("Line", 72, 300, 20), w("items", 96, 300, 22)] + boxes("12 5 300", 130, 300)                              // digits with no label
+            + [w("Qty", 72, 200, 20)] + boxes("4 2", 130, 200)
+        let found = Dictionary(Engine.captioned([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words])).map { ($0.text, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(found, ["6 0 0 3 5 7 0 0 4": "ssn", "1 7 6 3 0 8 7 3 3": "account", "2 4 9 |8 4 2": "pin", "600 35 7004": "ssn"])
+        // dashes between the groups; boxes wide apart on a scan; two dependents' numbers side by side
+        func spread(_ t: String, _ x: CGFloat, _ y: CGFloat, _ step: CGFloat) -> [Word] {
+            let parts: [String] = t.split(separator: " ").map(String.init)
+            var out: [Word] = []
+            for (i, part) in parts.enumerated() { out.append(w(part, x + CGFloat(i) * step, y, 5)) }
+            return out
+        }
+        var more: [Word] = [w("Social", 421, 427, 21), w("security", 444, 427, 26), w("number", 472, 427, 26)]
+        more += spread("6 0 0 – 3 5 – 7 0 0 4", 422, 404, 14)
+        more += [w("Social", 121, 327, 21), w("security", 144, 327, 26), w("number", 172, 327, 26)]
+        more += spread("6 0 3 5 7 0 0 4", 122, 304, 26)
+        more += [w("(3)", 93, 242, 8), w("SSN", 103, 242, 14)]
+        more += boxes("2 9 2 3 6 6 5 9 5 2 5 4 8 9 7 0 5 5", 148, 242)
+        let kinds = Engine.captioned([], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: more])).map { "\($0.kind) \($0.text)" }
+        XCTAssertEqual(Set(kinds), ["ssn 6 0 0 – 3 5 – 7 0 0 4", "ssn 6 0 3 5 7 0 0 4", "ssn 2 9 2 3 6 6 5 9 5 2 5 4 8 9 7 0 5 5"])
+    }
+
+    func testADigitLeftOffTheEndOfAFoundNumberIsTaken() {
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: width, height: 9)) }
+        func found(_ kind: String, _ words: [Word]) -> Finding {
+            let r = words.reduce(CGRect.null) { $0.union($1.rect) }
+            return Finding(Part(rect: r, kind: kind, text: words.map(\.text).joined(separator: " "), covers: "", detector: "model"), page: 0)
+        }
+        let words = [w("Routing", 115, 240, 28), w("number", 145, 240, 27), w("1", 185, 240, 6), w("80538803", 196, 240, 100), w("35c", 324, 240, 14),
+                     w("NI", 60, 200, 10), w("QQ", 100, 200, 12), w("67", 116, 200, 10), w("45", 130, 200, 10), w("29", 144, 200, 10), w("A", 158, 200, 6), w("Employer", 220, 200, 40),
+                     w("Qty", 60, 160, 16), w("12", 80, 160, 10), w("A1234567", 150, 160, 50), w("3", 260, 160, 6)]
+        let pieces = [found("account", [words[3]]), found("ssn", Array(words[7...9])), found("account", [words[14]])]
+        let more = Engine.strays(pieces, in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]))
+        XCTAssertEqual(Set(more.map(\.text)), ["1", "QQ", "A"])
+        let names = [w("Elizabeth", 38, 690, 37), w("L", 77, 690, 5), w("Waters", 255, 690, 28), w("Dana", 38, 650, 20), w("A", 120, 650, 5)]
+        let initials = Engine.strays([found("name", [names[0]]), found("name", [names[3]])], in: PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: names]))
+        XCTAssertEqual(initials.map(\.text), ["L"], "only an initial hard against the name")
+    }
+
+    func testACleanlyPrintedDateIsNotAMisreadingOfASavedOne() {
+        let p = profile([(.dateOfBirth, "02/14/1992"), (.ssn, "503-26-2126")])
+        func kinds(_ words: [String]) -> [String] { Set(PresetDetector().detect(row: row(words.enumerated().map { ($1, CGFloat(10 + $0 * 70), 60) }, source: .ocr), profile: CompiledProfile(p)).map(\.kind)).sorted() }
+        XCTAssertEqual(kinds(["Accepted", "on", "02/14/2027"]), [], "another date")
+        XCTAssertEqual(kinds(["Accepted", "on", "09/02/1492"]), [], "a short form of the saved date inside another date")
+        XCTAssertEqual(kinds(["Sold", "5", "03/26/2026", "for", "1,503.26"]), [], "a date and an amount near a saved SSN's digits")
+        XCTAssertEqual(kinds(["Born", "02/14/1982"]), ["dateOfBirth"], "one digit misread")
+        XCTAssertEqual(kinds(["Born", "02/14/1992"]), ["dateOfBirth"])
+        XCTAssertEqual(kinds(["SSN", "503-28-2126"]), ["ssn"], "one digit misread")
+    }
 }
