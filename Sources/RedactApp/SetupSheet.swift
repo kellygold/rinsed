@@ -48,7 +48,7 @@ struct SetupSheet: View {
                 }
                 if s.level != .basic {
                 SetupRow(icon: "cpu", title: "AI model", size: AppState.modelSizeText,
-                         detail: s.modelNote ?? "Finds names, addresses and account numbers. Without it the app still works, but misses those unless they are in your details.") {
+                         detail: s.modelNote ?? modelDetail) {
                     switch s.model {
                     case .ready:
                         HStack(spacing: 10) {
@@ -69,16 +69,17 @@ struct SetupSheet: View {
                                 Button("Download") { s.downloadModel() }.buttonStyle(PillButtonStyle(prominent: true))
                             }
                         } else {
-                            Button("Add from folder…") { s.addModelFromFolder() }.buttonStyle(PillButtonStyle(prominent: true))
+                            HStack(spacing: 8) {
+                                if !AppState.canDownload { Button("Get the files…") { NSWorkspace.shared.open(AppState.modelsPage) }.buttonStyle(PillButtonStyle()) }
+                                Button("Add from folder…") { s.addModelFromFolder() }.buttonStyle(PillButtonStyle(prominent: true))
+                            }
                         }
                     }
                 }
                 }
                 if s.level == .full {
                 SetupRow(icon: "sparkles", title: "Prompt assistant", size: AppState.assistantSizeText,
-                         detail: s.assistantNote ?? (s.assistantDownload != nil
-                            ? "Downloading Qwen3 4B from huggingface.co. Every file is checked against a known checksum before it is used."
-                            : "Optional. Lets you type changes like “don't redact the transactions”. It only switches found items on or off. After the download it runs with no internet connection.")) {
+                         detail: s.assistantNote ?? assistantDetail) {
                     if let p = s.assistantDownload {
                         HStack(spacing: 8) {
                             WaterBar(value: p).frame(width: 70)
@@ -90,10 +91,17 @@ struct SetupSheet: View {
                             Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                             if s.assistantIsRemovable { Button(s.assistantSource == .chosen ? "Stop using" : "Remove") { s.removeAssistant() }.buttonStyle(PillButtonStyle()) }
                         }
-                    } else {
+                    } else if s.assistantChecking {
+                        RinseDrops(size: 16)
+                    } else if AppState.canDownload {
                         VStack(alignment: .trailing, spacing: 6) {
                             Button("Download") { s.downloadAssistant() }.buttonStyle(PillButtonStyle(prominent: true))
                             Button("Choose folder…") { s.chooseAssistantFolder() }.buttonStyle(PillButtonStyle())
+                        }
+                    } else {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button("Add from folder…") { s.chooseAssistantFolder() }.buttonStyle(PillButtonStyle(prominent: true))
+                            Button("Get the files…") { NSWorkspace.shared.open(AppState.modelsPage) }.buttonStyle(PillButtonStyle())
                         }
                     }
                 }
@@ -123,6 +131,17 @@ struct SetupSheet: View {
             }
         }
         .padding(26).frame(width: 640)
+    }
+    private var modelDetail: String {
+        let what = "Finds names, addresses and account numbers. Without it the app still works, but misses those unless they are in your details."
+        if AppState.canDownload || s.model != .missing { return what }
+        return what + " This version of Rinsed has no access to the internet: get the files in your browser, then add the folder they are in."
+    }
+    private var assistantDetail: String {
+        if s.assistantDownload != nil { return "Downloading Qwen3 4B from huggingface.co. Every file is checked against a known checksum before it is used." }
+        let what = "Optional. Lets you type changes like “don't redact the transactions”. It only switches found items on or off. "
+        return what + (AppState.canDownload ? "After the download it runs with no internet connection."
+                       : "It runs with no internet connection: get the files in your browser, then add the folder they are in.")
     }
     func finish() { UserDefaults.standard.set(true, forKey: "welcomed"); dismiss() }
 }

@@ -91,3 +91,10 @@ svg .no{fill:#aebdc6}
  figure svg{min-width:720px}
  .paper h2{max-width:none}
 }
+/* the model-files page: a file name and its checksum */
+.table.files [role=row]{grid-template-columns:.9fr 2fr}
+.table.files a{color:#f1f6fa;font-weight:560;text-decoration:underline;text-decoration-color:#4a6878;text-underline-offset:3px;overflow-wrap:anywhere}
+.table.files a:hover{text-decoration-color:currentColor}
+.table.files code{font-size:12.5px;overflow-wrap:anywhere;color:#9fb6c2}
+@media(max-width:760px){.table.files [role=row]{grid-template-columns:1fr}.table.files [role=cell]:nth-child(2):before{content:none}}
+.cols p a,.summary a,.aside a{color:#cfe6f1;text-decoration:underline;text-decoration-color:#4a6878;text-underline-offset:3px}

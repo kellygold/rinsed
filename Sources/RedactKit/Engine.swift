@@ -78,6 +78,14 @@ public struct Engine: Sendable {
                     // (only what is written as an amount: "35,290.34", "644.85". A box number, a house number, "#18" and
                     // "1-3" are kept.)
                     if hit.text.range(of: #"^[$£€]?\d{1,3}([,.]\d{3})*[.,]\d{2}$|^[$£€]?\d{1,3}([,.]\d{3})+$"#, options: .regularExpression) != nil { continue }
+                    // A bare number of one to three digits is a house number only beside the rest of an address, or
+                    // where the line breaks before it. Alone in a line ("line 33", "box 8", a column of quantities)
+                    // it is not an address.
+                    if hit.text.range(of: #"^\d{1,3}[.,;:)]?$"#, options: .regularExpression) != nil {
+                        let beside = found.contains { $0.hit.kind == "address" && $0.hit.text.contains(where: \.isLetter) }
+                        let endsLine = row.words.last.map { hit.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) } ?? false
+                        if !beside && !endsLine { continue }
+                    }
                 }
                 let covers = row.words.filter { hit.rect.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }.map(\.text).joined(separator: " ")
                 out.append(Finding(Part(rect: hit.rect, kind: hit.kind, text: hit.text, covers: covers.isEmpty ? hit.text : covers, detector: det, line: line), page: content.index))

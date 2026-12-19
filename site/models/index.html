@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self'; script-src 'none'; img-src 'self' data:">
+<title>Model files — Rinsed: PDF Redactor</title>
+<meta name="description" content="The two optional model files Rinsed uses, with a download link and a SHA-256 checksum for each, for adding them to the app from a folder.">
+<meta name="author" content="Burner Tools">
+<meta name="robots" content="index, follow">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://rinsed.app/models/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Rinsed">
+<meta property="og:url" content="https://rinsed.app/models/">
+<meta property="og:title" content="Model files for Rinsed">
+<meta property="og:description" content="Download links and checksums for the two optional models, for adding them to Rinsed from a folder.">
+<meta property="og:image" content="https://rinsed.app/share/rinsed-og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/x-icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/svg+xml" href="../icons/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/pip-180.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../security/paper.css">
+</head>
+<body class="paper" id="top-of-page">
+<main>
+<div class="lead">
+<header><a href="../" aria-label="Rinsed home" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+<nav aria-label="Rinsed"><a href="../#how">How it works</a><a href="../security/">Security design</a><a href="https://github.com/kellygold/rinsed">Source</a></nav></header>
+<div class="title">
+ <div class="kicker"><i></i>Model files</div>
+ <h1>Add the models from a folder<span>.</span></h1>
+ <p>Rinsed can download its two optional models for you. If you would rather fetch them yourself, or your copy of Rinsed has no access to the internet, download the files below into a folder and add that folder in Settings. Rinsed checks every file against the checksum shown here before it uses it.</p>
+</div>
+<ol class="contents" aria-label="On this page">
+ <li><a href="#steps">How to add them</a></li>
+ <li><a href="#detection">Detection model</a></li>
+ <li><a href="#assistant">Assistant model</a></li>
+</ol>
+</div>
+
+<section id="steps" aria-labelledby="steps-title">
+ <div class="kicker">01 &nbsp; Steps</div>
+ <h2 id="steps-title">How to add them</h2>
+ <ol class="checks">
+  <li><h3>Make a folder for each model</h3><p>Anywhere you like, for example <code>Downloads/rinsed-detection</code> and <code>Downloads/rinsed-assistant</code>.</p></li>
+  <li><h3>Download the files into it</h3><p>Click each file name below and save it into that model's folder. Keep the file names as they are.</p></li>
+  <li><h3>Add the folder in Rinsed</h3><p>Open Settings, press <strong>Add from folder…</strong> beside the model, and choose the folder. Rinsed checks every file before it uses any of them.</p></li>
+ </ol>
+ <p class="aside">The files come from Hugging Face, from one fixed revision each. The links on this page go straight to those files; nothing about you or your documents is part of the request.</p>
+</section>
+
+<section id="detection" aria-labelledby="detection-title">
+ <div class="kicker">02 &nbsp; Detection</div>
+ <h2 id="detection-title">Detection model</h2>
+ <p class="summary">GLiNER2 PII, 629 MB in two files. It finds names, addresses and account numbers. Apache 2.0.</p>
+ <div class="table files" role="table" aria-label="Detection model files">
+  <div role="row" class="head"><span role="columnheader">File</span><span role="columnheader">SHA-256</span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/burnertools/gliner2-privacy-filter-pii-onnx/resolve/005242b65f07a526a9d7ad454834e50cead2fbcc/gliner2_pii_fp16w.onnx?download=true" rel="noreferrer">gliner2_pii_fp16w.onnx</a><em>613 MB</em></span><span role="cell"><code>1a30f00fc0f3a5c8f785c2859b2a4bb2eb312e3f007b46bbfd3f22e0159ef103</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/burnertools/gliner2-privacy-filter-pii-onnx/resolve/005242b65f07a526a9d7ad454834e50cead2fbcc/tokenizer.json?download=true" rel="noreferrer">tokenizer.json</a><em>16 MB</em></span><span role="cell"><code>f6df10ec83bea993035b2dd7c39345a3d4fcf23421c2adb6cb4ffc1e6d1bc4b5</code></span></div>
+ </div>
+</section>
+
+<section id="assistant" aria-labelledby="assistant-title">
+ <div class="kicker">03 &nbsp; Assistant</div>
+ <h2 id="assistant-title">Assistant model</h2>
+ <p class="summary">Qwen3 4B Instruct, 4-bit MLX build, 2.3 GB in eleven files. Optional: it lets you type changes in plain words. Apache 2.0.</p>
+ <div class="table files" role="table" aria-label="Assistant model files">
+  <div role="row" class="head"><span role="columnheader">File</span><span role="columnheader">SHA-256</span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/added_tokens.json?download=true" rel="noreferrer">added_tokens.json</a><em>1 KB</em></span><span role="cell"><code>c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/chat_template.jinja?download=true" rel="noreferrer">chat_template.jinja</a><em>4 KB</em></span><span role="cell"><code>40c21f34cf67d8c760ef72f8ad3ae5afad514299d4b06e91dd9a8d705af7b541</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/config.json?download=true" rel="noreferrer">config.json</a><em>1 KB</em></span><span role="cell"><code>574349e5a343236546fda55e4744a76e181f534182d7dc60ff1bad7e7a502849</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/generation_config.json?download=true" rel="noreferrer">generation_config.json</a><em>1 KB</em></span><span role="cell"><code>835fffe355c9438e7a25be099b3fccaa98350b83451f9fd2d99512e74f1ade48</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/merges.txt?download=true" rel="noreferrer">merges.txt</a><em>2 MB</em></span><span role="cell"><code>8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/model.safetensors?download=true" rel="noreferrer">model.safetensors</a><em>2.3 GB</em></span><span role="cell"><code>2a73c6c248601ab904e035548abd8e6abb65ea27dcb5f342fb0a8910eb44173f</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/model.safetensors.index.json?download=true" rel="noreferrer">model.safetensors.index.json</a><em>64 KB</em></span><span role="cell"><code>388d811b8b7c2608dd04cce1bcb04a8bf715d19b42790894e6d3427ff429a777</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/special_tokens_map.json?download=true" rel="noreferrer">special_tokens_map.json</a><em>1 KB</em></span><span role="cell"><code>76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/tokenizer.json?download=true" rel="noreferrer">tokenizer.json</a><em>11 MB</em></span><span role="cell"><code>aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/tokenizer_config.json?download=true" rel="noreferrer">tokenizer_config.json</a><em>5 KB</em></span><span role="cell"><code>4397cc477eb6d79715ccd2000accd6b3531928f30029665832fa1b255f24d2b9</code></span></div>
+  <div role="row"><span role="cell"><a href="https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/resolve/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b/vocab.json?download=true" rel="noreferrer">vocab.json</a><em>3 MB</em></span><span role="cell"><code>ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910</code></span></div>
+ </div>
+ <p class="src">These lists are generated from <code>Sources/ModelFetch/ModelFetch.swift</code>, the same list the app checks against.</p>
+</section>
+
+<footer id="footer">
+ <div class="studio">
+  <a href="../" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+  <a href="https://burner.tools/" class="maker" rel="noreferrer">Made by <img src="../icons/burner-tools.png" width="24" height="24" loading="lazy" alt=""> <strong>Burner Tools</strong></a>
+ </div>
+ <div class="foot-links">
+  <a href="../">Home</a>
+  <a href="https://github.com/kellygold/rinsed">Source</a>
+  <a href="#top-of-page">Back to top &nbsp; ↑</a>
+ </div>
+</footer>
+</main>
+</body></html>

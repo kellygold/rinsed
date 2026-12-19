@@ -27,7 +27,12 @@ final class AppState: ObservableObject {
     /// Your details have been read from the Keychain this launch and are being used for matching.
     /// Until Touch ID / password succeeds the app never reads them, and runs on patterns (and the model) alone.
     @Published var detailsInUse = false
+    #if RINSED_APPSTORE
+    // The App Store build is signed differently, so macOS treats it as another app: it keeps its own entry.
+    let store = ProfileStore(service: "app.rinsed.details.appstore")
+    #else
     let store = ProfileStore()
+    #endif
     var demoItems: [PresetItem]?   // demo launched with a test profile: nothing is read from or saved to the Keychain
     var askedThisLaunch = false
     var ranLaunchAsk = false
@@ -114,6 +119,7 @@ final class AppState: ObservableObject {
     var installedAssistantURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Rinsed/models/assistant")
     }
+    @Published var assistantChecking = false
     enum AssistantSource { case none, launchOption, downloaded, chosen, bundled }
     @Published var assistantSource = AssistantSource.none
     var assistantIsRemovable: Bool { assistantSource == .downloaded || assistantSource == .chosen }
@@ -125,7 +131,15 @@ final class AppState: ObservableObject {
     /// 0…1 while the detection model is downloading, nil otherwise.
     @Published var modelDownload: Double?
     var modelFetcher: ModelFetcher?
-    var modelCanDownload: Bool { ModelManifest.gliner2PII.isPublished }
+    #if RINSED_APPSTORE
+    /// The App Store build has no permission to use the network, so it cannot download: models come from a folder.
+    static let canDownload = false
+    #else
+    static let canDownload = true
+    #endif
+    /// Where the model files are listed for someone fetching them in a browser.
+    static let modelsPage = URL(string: "https://rinsed.app/models/")!
+    var modelCanDownload: Bool { Self.canDownload && ModelManifest.gliner2PII.isPublished }
 
 
     var selected: Doc? { docs.first { $0.id == selectedID } }

@@ -1,5 +1,10 @@
 // swift-tools-version:5.9
 import PackageDescription
+import Foundation
+
+// RINSED_APPSTORE=1 builds the Mac App Store variant: sandboxed, no updater (the App Store updates it) and no
+// download code path in the app. The updater library is then not even linked.
+let appStore = ProcessInfo.processInfo.environment["RINSED_APPSTORE"] != nil
 
 let package = Package(
     name: "redactor",
@@ -7,7 +12,9 @@ let package = Package(
     products: [.library(name: "RedactKit", targets: ["RedactKit"])],
     dependencies: [
         .package(path: "vendor/onnxruntime-spm"),
+    ] + (appStore ? [] : [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),   // updates (MIT); checks only when asked, or when the person turns on automatic checks   // Microsoft's Objective-C bindings (MIT); the library itself comes from scripts/fetch-deps.sh
+    ]) + [
         // Apple's MLX language-model package (MIT) and the tokenizer it needs (Apache-2.0), for the prompt bar.
         // Exact pins: the 3.x API is moving fast. Shaders come prebuilt from vendor/mlx.metallib (see make_app.sh).
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
@@ -23,7 +30,9 @@ let package = Package(
         .target(name: "ModelFetch"),                                        // the one place that uses the network: optional model download
         .target(name: "RedactAssist", dependencies: ["RedactKit", "LocalLLM"]),   // plain-language adjustments of what is hidden
         .executableTarget(name: "redact", dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch"]),     // command line + batch scoring
-        .executableTarget(name: "RedactApp", dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch", .product(name: "Sparkle", package: "Sparkle")]),  // the Mac app
+        .executableTarget(name: "RedactApp",
+                          dependencies: ["RedactKit", "RedactModels", "RedactAssist", "ModelFetch"] + (appStore ? [] : [.product(name: "Sparkle", package: "Sparkle")]),
+                          swiftSettings: appStore ? [.define("RINSED_APPSTORE")] : []),  // the Mac app
         // Tests need no model files and no network. Run with: swift test
         .testTarget(name: "RedactKitTests", dependencies: ["RedactKit"]),
         .testTarget(name: "RedactAssistTests", dependencies: ["RedactAssist"]),

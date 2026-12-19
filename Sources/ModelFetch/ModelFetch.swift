@@ -67,6 +67,11 @@ public enum ModelFetchError: Error, LocalizedError {
         case .destinationInUse(let p): "\(p) already exists and was not put there by this app, so it was left alone."
         }
     }
+    /// The same, for files taken from a folder the person chose (nothing was downloaded or discarded).
+    public var folderDescription: String {
+        if case .wrongChecksum = self { return "Those files are not the model this version of Rinsed uses (the checksums differ), so they were not added." }
+        return errorDescription ?? "The model could not be added."
+    }
 }
 
 public final class ModelFetcher: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {

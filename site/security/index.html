@@ -72,7 +72,7 @@
   <figcaption>The only three requests the app makes. All are downloads, and each one starts when you ask for it.</figcaption>
  </figure>
  <div class="cols">
-  <div><h3>Model downloads</h3><p>A fixed list of files from one pinned revision on Hugging Face. The request carries no information about you or your documents. You can skip it and point the app at a folder you already have.</p></div>
+  <div><h3>Model downloads</h3><p>A fixed list of files from one pinned revision on Hugging Face. The request carries no information about you or your documents. You can skip it and add the files from a folder: <a href="../models/">the list, with checksums</a>.</p></div>
   <div><h3>Update checks</h3><p>Off unless you turn them on. A check fetches <code>rinsed.app/appcast.xml</code> and sends no system profile. If you choose to install, the new version is downloaded from GitHub and its signature is verified before it replaces the app.</p></div>
   <div><h3>Everything else</h3><p>In the app's own code, one file can make a request: the model downloader. The update checker is the open-source Sparkle library. Reading, finding, the assistant, export and the check have no network code.</p></div>
  </div>
@@ -154,7 +154,7 @@
  <p class="summary">A model is data, not a program. Rinsed downloads a fixed list of files and refuses any that do not match a checksum written in the source.</p>
  <div class="cols">
   <div><h3>Pinned</h3><p>Each model comes from one exact revision. A later change to the page it came from, by anyone, does not change what Rinsed downloads.</p></div>
-  <div><h3>Checked</h3><p>Every file is compared with a SHA-256 checksum before use. A file that differs is deleted and the install stops. A folder you supply yourself is used as it is, so only supply one you trust.</p></div>
+  <div><h3>Checked</h3><p>Every file is compared with a SHA-256 checksum before use. A file that differs is deleted and the install stops. A folder you supply yourself is checked the same way: the detection model must match, and a different assistant model is allowed but Rinsed tells you it is not the tested one.</p></div>
   <div><h3>Data only</h3><p>The assistant's weights are in the safetensors format, which cannot carry code. The detection model is an ONNX graph run by ONNX Runtime. There are no Python or pickle files, and no Python in the app.</p></div>
  </div>
  <div class="table two" role="table" aria-label="The two models">

@@ -76,7 +76,9 @@ extension AppState {
         assistantInstalled = true; assistantSource = found.1
     }
 
-    /// Use an assistant model that is already on this Mac, where it is. Nothing is copied, and the folder is only read.
+    /// Use an assistant model that is already on this Mac. Its files are compared with the checksums of the model
+    /// Rinsed was tested with, and the result is said plainly. The direct download uses the folder where it is and
+    /// only reads it; the App Store build may only read a folder while it is being chosen, so it keeps its own copy.
     func chooseAssistantFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
@@ -84,9 +86,48 @@ extension AppState {
         panel.prompt = "Use this model"
         guard panel.runModal() == .OK, let src = panel.url else { return }
         guard Assistant.isModelFolder(src) else { assistantNote = "That folder isn't an MLX model (config.json, model.safetensors, tokenizer.json)."; return }
-        UserDefaults.standard.set(src.path, forKey: "assistantFolder")
-        assistantNote = nil
-        findAssistant()
+        let dest = installedAssistantURL, copy = !Self.canDownload
+        assistantNote = "Checking the files…"; assistantChecking = true
+        Task.detached(priority: .userInitiated) {
+            let tested = ModelManifest.qwen3_4B.matches(src)
+            let other = "This is not the model Rinsed was tested with, so requests may be understood less well."
+            var note: String? = tested ? nil : other
+            if copy {
+                do {
+                    let names = tested ? ModelManifest.qwen3_4B.files.map(\.path)
+                        : try FileManager.default.contentsOfDirectory(atPath: src.path).filter { !$0.hasPrefix(".") }
+                    try Self.install(names, from: src, to: dest)
+                } catch { note = "Couldn't copy the model: \(error.localizedDescription)" }
+            }
+            let result = note
+            await MainActor.run {
+                if !copy { UserDefaults.standard.set(src.path, forKey: "assistantFolder") }
+                self.assistantChecking = false; self.assistantNote = result
+                self.findAssistant()
+            }
+        }
+    }
+
+    /// Copies the named files into a folder of this app's own, then swaps it into place in one step. Only ever
+    /// replaces a folder this app made: one that is missing, empty, or carries the app's marker file.
+    nonisolated static func install(_ names: [String], from src: URL, to dest: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard ModelFetcher.mayReplace(dest) else { throw ModelFetchError.destinationInUse(dest.path) }
+        let tmp = dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).\(UUID().uuidString).copying")
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        // copy the real files (a picked folder may hold links)
+        for name in names {
+            let from = src.appendingPathComponent(name).resolvingSymlinksInPath()
+            var isFolder: ObjCBool = false
+            guard fm.fileExists(atPath: from.path, isDirectory: &isFolder), !isFolder.boolValue else { continue }
+            try fm.copyItem(at: from, to: tmp.appendingPathComponent(name))
+        }
+        try Data().write(to: tmp.appendingPathComponent(ModelFetcher.marker))
+        // the copy already there is kept until the new one is in place; checked again, since copying takes a while
+        guard ModelFetcher.mayReplace(dest) else { throw ModelFetchError.destinationInUse(dest.path) }
+        if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: tmp) } else { try fm.moveItem(at: tmp, to: dest) }
     }
 
     /// The only thing in the app that uses the internet, and only when this is pressed.
@@ -114,6 +155,7 @@ extension AppState {
     func removeAssistant() {
         let old = assistant
         Task { await old?.unload() }
+        assistantNote = nil
         if assistantSource == .chosen { UserDefaults.standard.removeObject(forKey: "assistantFolder") }
         else if assistantSource == .downloaded {
             guard Self.installedByThisApp(installedAssistantURL) else {
@@ -145,34 +187,24 @@ extension AppState {
 
     func cancelModelDownload() { modelFetcher?.cancel() }
 
-    /// Install the model from a folder the user picks (a download, a USB stick, a copy from another Mac).
+    /// Install the detection model from a folder the user picks (a download, a USB stick, a copy from another Mac).
+    /// The files must be the ones this version was built for: each is checked against its checksum before it is used.
     func addModelFromFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
-        panel.message = "Choose the folder that contains the model (.onnx) and tokenizer.json"
+        panel.message = "Choose the folder that contains \(ModelManifest.gliner2PII.files.map(\.path).joined(separator: " and "))"
         panel.prompt = "Add model"
         guard panel.runModal() == .OK, let src = panel.url else { return }
         guard Self.isModelFolder(src) else { modelNote = "That folder doesn't contain the model (.onnx) and tokenizer.json."; return }
         let dest = installedModelURL
-        model = .loading; modelNote = "Copying \(Self.modelSizeText)…"
+        model = .loading; modelNote = "Checking and copying \(Self.modelSizeText)…"
         Task.detached(priority: .userInitiated) {
-            let fm = FileManager.default
             do {
-                try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-                // only ever replace a folder this app made: one that is missing, empty, or carries the app's marker file
-                guard ModelFetcher.mayReplace(dest) else { throw ModelFetchError.destinationInUse(dest.path) }
-                let tmp = dest.deletingLastPathComponent().appendingPathComponent(".\(dest.lastPathComponent).\(UUID().uuidString).copying")
-                try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-                defer { try? fm.removeItem(at: tmp) }
-                // copy the real files (a picked folder may hold links), then swap into place in one step
-                for name in try fm.contentsOfDirectory(atPath: src.path) where name.hasSuffix(".onnx") || name == "tokenizer.json" {
-                    try fm.copyItem(at: src.appendingPathComponent(name).resolvingSymlinksInPath(), to: tmp.appendingPathComponent(name))
-                }
-                try Data().write(to: tmp.appendingPathComponent(ModelFetcher.marker))
-                // the copy already there is kept until the new one is in place; checked again, since copying takes a while
-                guard ModelFetcher.mayReplace(dest) else { throw ModelFetchError.destinationInUse(dest.path) }
-                if fm.fileExists(atPath: dest.path) { _ = try fm.replaceItemAt(dest, withItemAt: tmp) } else { try fm.moveItem(at: tmp, to: dest) }
+                guard ModelManifest.gliner2PII.matches(src) else { throw ModelFetchError.wrongChecksum("The model in that folder") }
+                try Self.install(ModelManifest.gliner2PII.files.map(\.path), from: src, to: dest)
                 await MainActor.run { self.modelNote = nil; self.loadModel() }
+            } catch let e as ModelFetchError {
+                await MainActor.run { self.model = .missing; self.modelNote = e.folderDescription }
             } catch {
                 await MainActor.run { self.model = .missing; self.modelNote = "Couldn't copy the model: \(error.localizedDescription)" }
             }

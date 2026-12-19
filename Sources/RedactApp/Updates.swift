@@ -1,4 +1,16 @@
 import SwiftUI
+#if RINSED_APPSTORE
+/// The Mac App Store build has no updater: the App Store updates it. Nothing here can make a request.
+@MainActor
+final class Updates: ObservableObject {
+    static let shared = Updates()
+    @Published var automatic = false
+    var available: Bool { false }
+    var version: String { (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "" }
+    func check() {}
+    func setAutomatic(_ on: Bool) {}
+}
+#else
 import Sparkle
 
 /// Updates, with no account and nothing sent about the person or their documents.
@@ -27,3 +39,4 @@ final class Updates: ObservableObject {
     func check() { controller?.checkForUpdates(nil) }
     func setAutomatic(_ on: Bool) { controller?.updater.automaticallyChecksForUpdates = on; automatic = on }
 }
+#endif

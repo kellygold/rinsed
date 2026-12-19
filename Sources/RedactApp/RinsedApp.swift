@@ -41,7 +41,18 @@ struct RinsedApp: App {
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ n: Notification) { NSApp.setActivationPolicy(.regular) }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        // macOS refuses a request to quit while a sheet is open (the welcome screen, Settings, My details). That
+        // request is how the updater restarts the app, so an update could not finish from the welcome screen.
+        // Nothing in a sheet is unsaved work: close them and quit.
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(quit(_:reply:)), forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+    }
+    @objc func quit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        MainActor.assumeIsolated { AppState.shared.showSetup = false; AppState.shared.showPresets = false }
+        // the sheet has to finish closing before the app will agree to quit
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
+    }
     // Finder "Open With" and files dropped on the Dock icon
     func application(_ application: NSApplication, open urls: [URL]) { Task { @MainActor in AppState.shared.add(urls) } }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }

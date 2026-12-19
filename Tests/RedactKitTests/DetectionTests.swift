@@ -395,4 +395,27 @@ final class ReviewRoundTwoTests: XCTestCase {
         XCTAssertFalse(Engine.reads(word("write", 274, 19), under: [box]))
         XCTAssertFalse(Engine.reads(word("339", 228, 16), under: [box.offsetBy(dx: 0, dy: 40)]), "a box on another line")
     }
+
+    func testABareShortNumberAloneInALineIsNotAnAddress() throws {
+        // a stand-in model that calls every number, and the word "Chase", an address
+        struct Numbers: PageDetector {
+            let id = "model"
+            func detect(rows: [Row], profile: CompiledProfile) throws -> [[RowHit]] {
+                rows.map { $0.words.filter { $0.text.first?.isNumber == true || $0.text == "#18" || $0.text == "Chase" }.map { RowHit(rect: $0.rect, kind: "address", text: $0.text) } }
+            }
+        }
+        func w(_ t: String, _ x: CGFloat, _ y: CGFloat) -> Word { Word(text: t, rect: CGRect(x: x, y: y, width: 28, height: 10)) }
+        var e = Engine(); e.detectors = []; e.pageDetectors = [Numbers()]
+        let words = [w("If", 72, 700), w("line", 104, 700), w("33", 136, 700), w("is", 168, 700), w("more", 200, 700),
+                     w("Level", 72, 660), w("620", 104, 660), w("Chase", 136, 660), w("Road", 168, 660),
+                     w("Deliver", 72, 620), w("to", 104, 620), w("number", 136, 620), w("14", 168, 620),
+                     w("Suite", 72, 580), w("#18", 104, 580), w("today", 136, 580),
+                     w("Total", 72, 540), w("644.85", 104, 540), w("due", 136, 540)]
+        let found = Set(try e.detect(PageContent(index: 0, size: CGSize(width: 612, height: 792), words: [.textLayer: words]), profile: CompiledProfile(Profile())).flatMap(\.parts).map(\.text))
+        XCTAssertFalse(found.contains("33"), "a line number in a sentence")
+        XCTAssertTrue(found.contains("620"), "a house number beside its street")
+        XCTAssertTrue(found.contains("14"), "a number the line breaks after")
+        XCTAssertTrue(found.contains("#18"))
+        XCTAssertFalse(found.contains("644.85"))
+    }
 }
