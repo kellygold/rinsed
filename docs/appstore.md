@@ -117,4 +117,16 @@ The app has no network entitlement and makes no network requests. Its two option
   a document read, the assistant asked, a redacted copy exported through the save dialog and read back.
 - Not checked: "My details" in the sandboxed build as signed for the store (the Keychain treats a store-signed app as
   a different app from a local build). TestFlight is the place to check it.
-- Not checked: Apple's own validation of the package, which needs the store certificates.
+- Apple's validation accepted build 0.9 (3) at upload, after the PDF document type was given a name.
+
+## What was submitted
+
+0.9 (build 3) was submitted for review on 20 December 2026 with the listing below and these choices:
+
+- Price: free. It can be changed to paid later, which first needs Apple's Paid Applications agreement.
+- Availability: 147 countries and regions. China mainland is left out (it needs a security assessment and an
+  AI-content declaration) and so are the 27 EU states (they need the account's trader status under the Digital
+  Services Act). Both can be added later on the Pricing and Availability page.
+- Release: manual. Approval does not put the app on sale; pressing release does.
+- Privacy: "Data Not Collected". Age rating: 4+. Content rights: no third-party content.
+- Review contact email: hello@burner.tools.
