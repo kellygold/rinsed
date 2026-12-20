@@ -58,7 +58,7 @@ say "Disk image is live: $url"
 
 # 2. main: the website and the update feed
 git push -q origin main
-say "Pushed main. Waiting for the website to show $version…"
+say "Pushed main. Waiting for the website to show ${version}."
 for _ in $(seq 1 60); do
   curl -fsS "https://rinsed.app/appcast.xml?$(date +%s)" 2>/dev/null | grep -q "$url" && { say "Website and update feed are live: https://rinsed.app"; exit 0; }
   sleep 10
