@@ -4,7 +4,7 @@
 > Mac before they share them (local, offline, on-device PDF redaction).
 > Documents, the text read from them and typed requests are not sent anywhere.
 
-- Platform: macOS 15 or later, Apple silicon.
+- Platform: macOS 14 or later, Apple silicon.
 - How it redacts: each exported page is an image with the hidden areas painted black; the original text and form
   data are not in the exported file. The original PDF is not changed.
 - Finders: the person's saved details (exact match), built-in number patterns, and an optional on-device model
@@ -12,6 +12,7 @@
 - Network use: only when the person downloads a model or checks for an update.
 - Limits: no finder is perfect; the exported copy should be reviewed before sharing.
 - Licence: open source, GNU General Public License version 3. Source: https://github.com/kellygold/rinsed
-- Download (version 0.8, Apple silicon, macOS 15 or later): https://github.com/kellygold/rinsed/releases/download/v0.8/Rinsed-0.8-arm64.dmg
+- Download (version 0.9, Apple silicon, macOS 14 or later): https://github.com/kellygold/rinsed/releases/download/v0.9/Rinsed-0.9-arm64.dmg
 - Security design (what can leave the Mac, what each model sees, how the assistant is contained, known limits): https://rinsed.app/security/
+- Privacy policy (Rinsed collects nothing; the connections the app and site make): https://rinsed.app/privacy/
 - Made by Burner Tools. Website: https://rinsed.app/

@@ -162,15 +162,8 @@ footer .brand{margin-right:auto}
 /* Exploded page diagram. Three planes share one projected paper outline. */
 .diagram{position:relative;display:grid;place-items:center;isolation:isolate;aspect-ratio:1/1.05;pointer-events:none}
 .diagram:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 53% 51%,#1271a944,transparent 67%)}
-.stack{position:relative;width:51%;aspect-ratio:.75;transform:perspective(1900px) rotateX(56deg) rotateZ(-39deg);transform-style:preserve-3d;container-type:inline-size}
 .panel{position:absolute;inset:0;border-radius:6%;border:1px solid #aff1ffb8;box-shadow:inset 0 0 0 3px #398bb458,inset 0 0 10px 2px #73d7ff78,0 3px 0 #16436b,0 5px 0 #7adfffbb,0 6px 12px #017cba90;overflow:hidden}
 .panel:before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(110deg,transparent 8%,#d8f7ff25 21%,transparent 44%,transparent 67%,#d8f7ff35 75%,transparent 89%)}
-.scan{background:linear-gradient(152deg,#37718c,#0b324c 38%,#071c2b 80%,#134264);transform:translateZ(-33cqw)}
-.scan:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 4px,#77dcff1f 5px 6px)}
-.doc-id{position:absolute;top:9%;left:12%;font:600 9cqw Menlo,monospace;color:#b3eaff}
-.imprint{position:absolute;inset:36% 12% 40%;background:repeating-linear-gradient(to bottom,#b6ecffb0 0 1.4cqw,transparent 1.4cqw 6cqw);clip-path:polygon(0 0,100% 0,100% 15%,81% 15%,81% 35%,100% 35%,100% 53%,66% 53%,66% 71%,98% 71%,98% 91%,44% 91%,44% 100%,0 100%)}
-.scan .imprint{inset:27% 12% 25%}
-.signature{position:absolute;bottom:12%;right:12%;width:41%;height:10%;border-bottom:2px solid #a4e4ff}
 .type{background:linear-gradient(132deg,#124365cb,#06121dd9 76%,#14334dba);color:#bef3ff}
 .type span{position:absolute;left:12%;top:11%;font:4.7cqw/1.6 Menlo,monospace}
 .type span:last-child{top:73%}

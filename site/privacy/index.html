@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self'; script-src 'none'; img-src 'self' data:">
+<title>Privacy policy — Rinsed: PDF Redactor</title>
+<meta name="description" content="Rinsed collects nothing. Your documents and saved details stay on your Mac. This page lists the few connections the app and this website make, and what each one carries.">
+<meta name="author" content="Burner Tools">
+<meta name="robots" content="index, follow">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://rinsed.app/privacy/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Rinsed">
+<meta property="og:url" content="https://rinsed.app/privacy/">
+<meta property="og:title" content="Rinsed privacy policy">
+<meta property="og:description" content="Rinsed collects nothing. Your documents and saved details stay on your Mac.">
+<meta property="og:image" content="https://rinsed.app/share/rinsed-og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/x-icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/svg+xml" href="../icons/favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="../icons/pip-180.png">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../security/paper.css">
+</head>
+<body class="paper" id="top-of-page">
+<main>
+<div class="lead">
+<header><a href="../" aria-label="Rinsed home" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+<nav aria-label="Rinsed"><a href="../#how">How it works</a><a href="../security/">Security design</a><a href="https://github.com/kellygold/rinsed">Source</a></nav></header>
+<div class="title">
+ <div class="kicker"><i></i>Privacy policy &nbsp;/&nbsp; 20 December 2026</div>
+ <h1>Rinsed collects nothing<span>.</span></h1>
+ <p>Rinsed is made by Burner Tools. It has no accounts, no analytics, no advertising and no crash reporting. Your documents, the text read from them, what was found in them, what you type and the details you save all stay on your Mac. This page lists the few connections that are made, and what each one carries.</p>
+</div>
+<ol class="contents" aria-label="On this page">
+ <li><a href="#app">The app</a></li>
+ <li><a href="#connections">Connections the app makes</a></li>
+ <li><a href="#store">The Mac App Store version</a></li>
+ <li><a href="#site">This website and email</a></li>
+</ol>
+</div>
+
+<section id="app" aria-labelledby="app-title">
+ <div class="kicker">01 &nbsp; The app</div>
+ <h2 id="app-title">What Rinsed keeps, and where</h2>
+ <p class="summary">Everything stays on your Mac. Burner Tools receives none of it and has no way to ask for it.</p>
+ <ol class="checks">
+  <li><h3>Your documents</h3><p>A PDF is read, searched and redacted on your Mac. Rinsed does not upload it, any text from it, or the redacted copy. It keeps no history of the documents you open.</p></li>
+  <li><h3>Details you save</h3><p>If you save your own name, address or numbers so Rinsed can find them, they are stored in your Mac's Keychain and can be viewed, changed or used only after Touch ID or your password. You can delete them in Settings at any time.</p></li>
+  <li><h3>What you type to the assistant</h3><p>Typed requests are answered by a model running on your Mac. They are not sent anywhere.</p></li>
+  <li><h3>Settings</h3><p>Your choices are kept in the app's preferences on your Mac.</p></li>
+ </ol>
+ <p class="aside">How each of these is built, with the source files that implement it, is set out in the <a href="../security/">security design</a>.</p>
+</section>
+
+<section id="connections" aria-labelledby="connections-title">
+ <div class="kicker">02 &nbsp; Connections</div>
+ <h2 id="connections-title">Connections the app makes</h2>
+ <p class="summary">Three, each only when you ask for it, and each only fetches a file. None carries anything about you or your documents.</p>
+ <ol class="checks">
+  <li><h3>Downloading a model</h3><p>If you choose to download the detection model or the assistant model, the files come from <code>huggingface.co</code>.</p></li>
+  <li><h3>Checking for an update</h3><p>When you ask Rinsed to check for an update, or turn on automatic checks, it fetches one small file from <code>rinsed.app</code>. Automatic checks are off unless you turn them on. No system profile is sent.</p></li>
+  <li><h3>Downloading an update</h3><p>If you accept an update, it is downloaded from <code>github.com</code>.</p></li>
+ </ol>
+ <p class="aside">As with any download, the server you connect to sees your IP address and the kind of software making the request. Those servers are run by Hugging Face and GitHub, and their own privacy policies cover what they log. Rinsed adds no identifier to any request.</p>
+</section>
+
+<section id="store" aria-labelledby="store-title">
+ <div class="kicker">03 &nbsp; App Store</div>
+ <h2 id="store-title">The Mac App Store version</h2>
+ <p class="summary">It makes no network connections at all.</p>
+ <p>The version of Rinsed sold on the Mac App Store runs in the macOS sandbox without permission to use the network, so macOS itself refuses it any connection. It has no updater and cannot download models: the App Store delivers updates, and the models are <a href="../models/">added from a folder</a>. Apple handles the purchase under its own privacy policy; Burner Tools does not receive your name, email address or payment details.</p>
+</section>
+
+<section id="site" aria-labelledby="site-title">
+ <div class="kicker">04 &nbsp; Website</div>
+ <h2 id="site-title">This website and email</h2>
+ <ol class="checks">
+  <li><h3>No cookies, no analytics</h3><p>This site sets no cookies, runs no analytics and loads nothing from other companies. The sample on the home page runs in your browser; nothing you do with it is sent anywhere.</p></li>
+  <li><h3>Hosting</h3><p>The site is hosted on GitHub Pages. GitHub, as the host, may log the IP addresses of visitors under its own privacy policy. Burner Tools does not receive those logs.</p></li>
+  <li><h3>Email</h3><p>If you write to <a href="mailto:hello@burner.tools">hello@burner.tools</a>, your address and message are used only to reply to you.</p></li>
+ </ol>
+ <p class="aside">If this policy changes, the new version will be published on this page with its date. Questions: <a href="mailto:hello@burner.tools">hello@burner.tools</a>.</p>
+</section>
+
+<footer id="footer">
+ <div class="studio">
+  <a href="../" class="brand"><img src="../logo.svg" alt="Rinsed"></a>
+  <a href="https://burner.tools/" class="maker" rel="noreferrer">Made by <img src="../icons/burner-tools.png" width="24" height="24" loading="lazy" alt=""> <strong>Burner Tools</strong></a>
+ </div>
+ <div class="foot-links">
+  <a href="../">Home</a>
+  <a href="../privacy/">Privacy</a>
+  <a href="https://github.com/kellygold/rinsed">Source</a>
+  <a href="#top-of-page">Back to top &nbsp; ↑</a>
+ </div>
+</footer>
+</main>
+</body></html>
