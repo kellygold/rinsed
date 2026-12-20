@@ -11,8 +11,15 @@ scripts/package-appstore.sh --check          # says what is missing
 RINSED_MAS_PROFILE=~/Downloads/Rinsed_Mac_App_Store.provisionprofile scripts/package-appstore.sh
 ```
 
-The result is `build/dist/appstore/Rinsed-<version>-appstore.pkg`. With `RINSED_ASC_KEY` and `RINSED_ASC_ISSUER` set
-the script validates and uploads it; without them, drop the package on Apple's Transporter app.
+The result is `build/dist/appstore/Rinsed-<version>-appstore.pkg` and the signed app beside it. To upload, either:
+
+- `scripts/appstore/upload-with-xcode.sh build/dist/appstore/Rinsed.app <the profile>`, which uses the account signed
+  in to Xcode (no key needed; Apple validates the build first and the script prints any refusal). 0.9 went up this way.
+- set `RINSED_ASC_KEY` and `RINSED_ASC_ISSUER` when packaging (an App Store Connect API key, which an individual
+  account has to request from Apple first), or
+- drop the package on Apple's Transporter app.
+
+Each upload for the same version needs a higher build number (`CFBundleVersion` in `make_app.sh`).
 
 Screenshots: `scripts/appstore/screenshots.sh <made-up PDF> <details.json>` writes three 2880×1800 images to
 `build/appstore-listing/screenshots/`. It needs an unlocked screen.
@@ -26,7 +33,7 @@ Screenshots: `scripts/appstore/screenshots.sh <made-up PDF> <details.json>` writ
 3. **Profile.** developer.apple.com > Profiles > `+` > Distribution > *Mac App Store Connect* > that App ID > the
    Apple Distribution certificate. Download it and give its path as `RINSED_MAS_PROFILE`.
 4. **App record.** appstoreconnect.apple.com > Apps > `+` > New App > macOS, name and bundle ID as below, SKU `rinsed`.
-5. **Upload** with the script (or Transporter), then choose the build on the version page.
+5. **Upload** as above, then choose the build on the version page.
 6. **Fill in the listing** from the fields below, add the screenshots, answer the privacy and age questions, set the
    price, and submit for review.
 

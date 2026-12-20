@@ -12,7 +12,8 @@
 #
 # To upload as well, give an App Store Connect API key (its file in ~/.appstoreconnect/private_keys/):
 #   RINSED_ASC_KEY=<key id> RINSED_ASC_ISSUER=<issuer id>
-# Without one, the script stops at the package: drop it on Apple's Transporter app.
+# Without one, the script stops at the package: upload with scripts/appstore/upload-with-xcode.sh (the account signed
+# in to Xcode), or drop the package on Apple's Transporter app.
 #
 # Rehearsal on a Mac without the store certificates (the result cannot be uploaded):
 #   RINSED_MAS_APP_CERT="Developer ID Application: …" RINSED_MAS_PKG_CERT=none RINSED_MAS_PROFILE=none
@@ -94,4 +95,4 @@ if [ -n "${RINSED_ASC_KEY:-}" ] && [ -n "${RINSED_ASC_ISSUER:-}" ]; then
   xcrun altool --validate-app -f "$pkg" -t macos --apiKey "$RINSED_ASC_KEY" --apiIssuer "$RINSED_ASC_ISSUER"
   xcrun altool --upload-app -f "$pkg" -t macos --apiKey "$RINSED_ASC_KEY" --apiIssuer "$RINSED_ASC_ISSUER"
   say "Uploaded. It appears under the app's builds in App Store Connect once Apple has processed it (some minutes)."
-else say "To upload: open Transporter (free, from Apple, on the Mac App Store), sign in, and drop this package on it."; fi
+else say "To upload: scripts/appstore/upload-with-xcode.sh $out/Rinsed.app <the profile>, or drop the package on Apple's Transporter app."; fi
